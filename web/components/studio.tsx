@@ -1,0 +1,29 @@
+"use client";
+
+import { AudioLines } from "lucide-react";
+import { useState } from "react";
+import { ProjectList } from "./studio/project-list";
+import type { StudioPreferences } from "./studio/types";
+import { useStudioProjects } from "./studio/use-studio-projects";
+import { Workspace } from "./studio/workspace";
+
+export function Studio() {
+  const studio = useStudioProjects();
+  const [preferences, setPreferences] = useState<StudioPreferences>({ language: "hi", voice: "", provider: "mock" });
+
+  return (
+    <div className="studio">
+      <header className="topbar">
+        <div className="identity">
+          <span className="brand-icon"><AudioLines size={21} /></span> Localization Studio
+        </div>
+        <span className="topbar-context"><span className="connection-dot" /> Local workspace</span>
+      </header>
+      <div className="workspace">
+        <ProjectList projects={studio.projects} selectedId={studio.selectedId} busy={studio.busy} onSelect={studio.select} />
+        <Workspace key={studio.selectedId ?? "new"} studio={studio} preferences={preferences}
+          onPreferencesChange={setPreferences} />
+      </div>
+    </div>
+  );
+}

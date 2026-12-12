@@ -1,3 +1,4 @@
+import logging
 import os
 import shutil
 import sqlite3
@@ -17,6 +18,7 @@ from studio.models import LANGUAGES, Segment, StudioError
 from studio.store import database, enqueue, initialize, job_directory, project_directory
 
 UPLOAD_LIMIT = 100 * 1024 * 1024
+log = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -37,6 +39,17 @@ class LanguageChange(BaseModel):
 class VoiceChange(BaseModel):
     voice: str
     revision: int = Field(ge=1)
+
+
+class ProjectRename(BaseModel):
+    name: str = Field(max_length=255)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def normalize(cls, value: str) -> str:
+        if not isinstance(value, str):
+            raise ValueError("Enter a project name.")
+        return Segment.normalize_text(value)
 
 
 class SegmentEdit(BaseModel):
@@ -215,6 +228,35 @@ def project_detail(project_id: str) -> dict:
             "segments": [dict(segment) for segment in segments],
             "artifacts": latest_artifacts(db, project),
         }
+
+
+@app.patch("/projects/{project_id}")
+def rename_project(project_id: str, data: ProjectRename) -> dict:
+    with database(write=True) as db:
+        project_row(db, project_id)
+        db.execute("UPDATE projects SET name = ? WHERE id = ?", (data.name, project_id))
+        return {"id": project_id, "name": data.name}
+
+
+@app.delete("/projects/{project_id}")
+def delete_project(project_id: str) -> dict:
+    with database(write=True) as db:
+        project = project_row(db, project_id)
+        assert_editable(db, project, project["revision"])
+        jobs = db.execute("SELECT id FROM jobs WHERE project_id = ?", (project_id,)).fetchall()
+        db.execute("DELETE FROM jobs WHERE project_id = ?", (project_id,))
+        db.execute("DELETE FROM segments WHERE project_id = ?", (project_id,))
+        db.execute("DELETE FROM projects WHERE id = ?", (project_id,))
+    # Commit before removing files so a failed database transaction leaves the project usable.
+    directories = [project_directory(project_id), *(job_directory(job["id"]) for job in jobs)]
+    for directory in directories:
+        try:
+            shutil.rmtree(directory)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            log.exception("Could not clean up deleted project files at %s", directory)
+    return {"id": project_id}
 
 
 @app.post("/projects/{project_id}/transcribe", status_code=202)

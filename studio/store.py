@@ -25,7 +25,8 @@ JOB_SCHEMA = """
     regenerate_segment_id TEXT,
     timing_segment_number INTEGER,
     timing_spoken_ms INTEGER,
-    timing_window_ms INTEGER
+    timing_window_ms INTEGER,
+    timing_fitted_ms INTEGER
 """
 
 
@@ -85,6 +86,8 @@ def initialize() -> None:
             db.execute(f"INSERT INTO jobs_v3 ({retained}) SELECT {retained} FROM jobs")
             db.execute("DROP TABLE jobs")
             db.execute("ALTER TABLE jobs_v3 RENAME TO jobs")
+        elif "timing_fitted_ms" not in columns:
+            db.execute("ALTER TABLE jobs ADD COLUMN timing_fitted_ms INTEGER")
         db.execute("CREATE INDEX IF NOT EXISTS jobs_by_project ON jobs(project_id)")
         db.execute("""
             CREATE UNIQUE INDEX IF NOT EXISTS one_active_job_per_project ON jobs(project_id)
@@ -125,7 +128,8 @@ def claim_job() -> sqlite3.Row | None:
         ).fetchone()
         if job:
             db.execute(
-                "UPDATE jobs SET status = 'running', updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                "UPDATE jobs SET status = 'running', stage = 'queued', progress = 0, "
+                "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
                 (job["id"],),
             )
         return job

@@ -41,8 +41,13 @@ export function TranscriptEditor({
                       onChange={(event) => onChange(segment.id, event.target.value)} />
                     {warning && (
                       <p id={warningId} className="segment-timing">
-                        Speech takes {(warning.spokenMs / 1000).toFixed(2)}s. This segment has {(warning.windowMs / 1000).toFixed(2)}s.
-                        Shorten the translation and regenerate.
+                        {warning.fittedMs != null ? <>
+                          Shorten the spoken line by at least <strong>{((warning.fittedMs - warning.windowMs) / 1000).toFixed(3)}s</strong> and regenerate.
+                          At maximum speed it takes {(warning.fittedMs / 1000).toFixed(3)}s, with {(warning.windowMs / 1000).toFixed(3)}s available including usable silence.
+                        </> : <>
+                          Speech takes {(warning.spokenMs / 1000).toFixed(2)}s. This segment has {(warning.windowMs / 1000).toFixed(2)}s.
+                          Regenerate to check whether adjacent silence can help it fit.
+                        </>}
                       </p>
                     )}
                     <Button variant="subtle" className="segment-regenerate" disabled={active || busy}

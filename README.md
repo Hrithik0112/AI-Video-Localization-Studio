@@ -57,7 +57,9 @@ npm --prefix web run dev
 
 Open the [landing page](http://127.0.0.1:3000) and choose **Open studio**, or go directly to the [studio](http://127.0.0.1:3000/studio). Choose a language and voice, upload an English MP4 up to 15 seconds and 100 MB, review the translation, and generate the dub. Compare both versions in the browser and download the current MP4 and SRT.
 
-Use **Regenerate segment** to save that row's edit and rebuild the dub. The worker reuses cached speech for unchanged translations in the same voice. If speech still runs long at the maximum tempo adjustment, the affected row shows the generated duration and available time so you can shorten it. The first render of an older project fills any missing speech cache.
+Use **Regenerate segment** to save that row's edit and rebuild the dub. The worker reuses cached speech for unchanged translations in the same voice. A line that exceeds its time slot can use adjacent transcript gaps without overlapping its neighbors. If it still runs long at maximum speed, the affected row shows how much shorter the speech needs to be. The first render of an older project fills any missing speech cache.
+
+Use **New project** in the project sidebar to start another upload. Collapse the sidebar to give the previews and transcript more room. The pencil and trash icons beside the project title rename or delete the selected project. Delete is available after any active job finishes. Use **Studio guide** in the header for a walkthrough.
 
 If the web app opens but project requests fail, check the API at `curl -fsS http://127.0.0.1:8000/health`. If a job stays queued, check the worker logs in the terminal. If you start the services separately with a custom `STUDIO_DATA_DIR`, set the same path for the API and worker.
 
@@ -82,7 +84,7 @@ export WAV2LIP_PYTHON="$PWD/.cache/wav2lip-venv/bin/python"
 export WAV2LIP_CHECKPOINT="$PWD/.cache/wav2lip.pth"
 ```
 
-After generating a dub, choose **Local Wav2Lip** and run it. It becomes the default provider once configured and runs on the Mac without a Sync account. Use a clear, front-facing clip with one face visible throughout. CPU inference can take longer than dubbing and produces a preview at up to 540p. The **Local mock** option is also available for checking the UI and returns the original dub.
+After generating a dub, choose **Local Wav2Lip** and run it. It becomes the default provider once configured and runs on the Mac without a Sync account. Use a clear, front-facing clip with one face visible throughout. The Processing panel shows elapsed time during inference and switches to rendering when inference finishes. Local output is up to 540p. The **Local mock** option is also available for checking the UI and returns the original dub.
 
 ## Sync Labs for the final demo
 
@@ -110,17 +112,21 @@ SQLite holds project records, transcript segments, and job history. The worker r
 
 ```mermaid
 flowchart TD
-    Start([Open studio]) --> Upload[Upload an English MP4 up to 15 seconds]
+    Start([Open studio]) --> Language[Choose Hindi or Spanish and a voice]
+    Language --> Upload[Upload an English MP4 up to 15 seconds]
     Upload --> Validate{File is valid?}
     Validate -- No --> Fix[Choose a supported MP4]
     Fix --> Upload
-    Validate -- Yes --> Language[Choose Hindi or Spanish and a voice]
-    Language --> Process[Transcribe, translate, and synthesize speech]
+    Validate -- Yes --> Process[Transcribe and translate]
     Process --> Review[Review transcript and translated segments]
     Review --> Edit{Change a translation?}
     Edit -- Yes --> Regenerate[Save edit and regenerate that segment]
-    Regenerate --> Review
-    Edit -- No --> Preview[Preview dubbed video and compare with original]
+    Regenerate --> Fit
+    Edit -- No --> Dub[Generate dub]
+    Dub --> Fit{Does the dub fit?}
+    Fit -- No --> Shorten[Shorten the flagged line and regenerate]
+    Shorten --> Fit
+    Fit -- Yes --> Preview[Preview dubbed video and compare with original]
     Preview --> LipSync{Need lip-sync?}
     LipSync -- Yes --> Provider[Run local Wav2Lip or opt-in Sync Labs]
     Provider --> Export[Download MP4 and SRT]
@@ -144,6 +150,6 @@ export HF_HOME="$PWD/.cache/huggingface"
 
 For Spanish, use `--language es` and new transcript and output paths. The default voices are `hf_alpha` (Hindi) and `ef_dora` (Spanish). Use `--voice` on `render` to select another Kokoro voice for that language.
 
-The output directory contains `dubbed.mp4` and UTF-8 `dubbed.srt`. The CLI pads gaps with silence and speeds up speech by up to 20% when needed. If a line still exceeds its slot, shorten the flagged translation and rerun `render`. Use a new output directory to keep a previous export.
+The output directory contains `dubbed.mp4` and UTF-8 `dubbed.srt`. The CLI pads gaps with silence and speeds up speech by up to 20% when needed. If adjacent gaps cannot accommodate an overrun, shorten the flagged translation and rerun `render`. Use a new output directory to keep a previous export.
 
 The running API lists its routes at [OpenAPI docs](http://127.0.0.1:8000/docs).

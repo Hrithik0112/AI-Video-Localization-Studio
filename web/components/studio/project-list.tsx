@@ -1,19 +1,27 @@
-import { Film, Plus } from "lucide-react";
+import { Clock3, Film, Languages, PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
 import { Button } from "../button";
 import { languageNames, timecode } from "./display";
 import type { ProjectListProps } from "./types";
 
-export function ProjectList({ projects, selectedId, busy, onSelect }: ProjectListProps) {
+export function ProjectList({ projects, selectedId, busy, onSelect, collapsed, onToggle }: ProjectListProps) {
+  const toggleTitle = collapsed ? "Expand project sidebar" : "Collapse project sidebar";
   return (
-    <aside className="rail" aria-label="Projects">
+    <aside className={collapsed ? "rail rail-collapsed" : "rail"} aria-label="Projects">
       <div className="rail-title">
-        <h2>Projects</h2>
-        <Button variant="subtle" className="icon-button" title="New project" aria-label="New project"
-          disabled={busy} onClick={() => onSelect(null)}>
-          <Plus size={18} />
-        </Button>
+        {!collapsed && <h2>Projects</h2>}
+        <div className="rail-actions">
+          <Button variant="subtle" className="icon-button" title={toggleTitle} aria-label={toggleTitle}
+            aria-expanded={!collapsed} aria-controls="project-navigation" onClick={onToggle}>
+            {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+          </Button>
+          <Button variant="subtle" className="icon-button" title="New project" aria-label="New project"
+            disabled={busy} onClick={() => onSelect(null)}>
+            <Plus size={18} />
+          </Button>
+        </div>
       </div>
-      {projects.length ? (
+      <div id="project-navigation" hidden={collapsed}>
+        {projects.length ? (
         <ul className="project-list">
           {projects.map((project) => (
             <li key={project.id}>
@@ -23,13 +31,17 @@ export function ProjectList({ projects, selectedId, busy, onSelect }: ProjectLis
                 <span className="project-icon"><Film size={16} /></span>
                 <span className="project-item-text">
                   <strong title={project.name}>{project.name}</strong>
-                  <small>{languageNames[project.language]} · {timecode(project.duration_ms)}</small>
+                  <small className="project-meta">
+                    <span title="Target language"><Languages size={12} aria-hidden />{languageNames[project.language]}</span>
+                    <span title="Duration"><Clock3 size={12} aria-hidden />{timecode(project.duration_ms)}</span>
+                  </small>
                 </span>
               </button>
             </li>
           ))}
         </ul>
-      ) : <p className="rail-empty">Uploaded videos will appear here.</p>}
+        ) : <p className="rail-empty">Uploaded videos will appear here.</p>}
+      </div>
     </aside>
   );
 }

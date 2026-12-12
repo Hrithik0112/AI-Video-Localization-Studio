@@ -31,6 +31,10 @@ export const studioApi = {
     if (voice) data.set("voice", voice);
     return request<{ id: string }>("/projects", { method: "POST", body: data });
   },
+  rename: (projectId: string, name: string) =>
+    write<{ name: string }>(`/projects/${projectId}`, { name }, "PATCH"),
+  remove: (projectId: string) =>
+    request<{ id: string }>(`/projects/${projectId}`, { method: "DELETE" }),
   translate: (project: Project, language: Language) =>
     write(`/projects/${project.id}/translate`, { language, revision: project.revision }),
   changeVoice: (project: Project, voice: string) =>

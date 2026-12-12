@@ -12,6 +12,7 @@ from pathlib import Path
 from studio.media import (
     SAMPLES_PER_MS,
     SPEECH_RATE,
+    SegmentTimingError,
     extract_speech,
     fit_speech,
     inspect_source,
@@ -125,7 +126,8 @@ def render(
         exports = temporary / "exports"
         exports.mkdir()
         timeline = np.zeros(duration_ms * SAMPLES_PER_MS, dtype="<i2")
-        cues = []
+        aligned = []
+        previous_end = 0
         raw_path = temporary / "raw.wav"
         fitted_path = temporary / "fitted.wav"
         for number, segment in enumerate(transcript.segments, start=1):
@@ -148,18 +150,40 @@ def render(
 
             with wave.open(str(speech_path), "rb") as audio:
                 frames = audio.getnframes()
-            start = segment.start_ms * SAMPLES_PER_MS
-            window = (segment.end_ms - segment.start_ms) * SAMPLES_PER_MS
+            window_ms = segment.end_ms - segment.start_ms
             fitted_path.unlink(missing_ok=True)
             if report:
                 report("aligning", 5 + progress + 40 // len(transcript.segments))
-            fitted = fit_speech(speech_path, fitted_path, frames, window, number)
+            fitted = fit_speech(speech_path, fitted_path, frames, window_ms * SAMPLES_PER_MS)
             with wave.open(str(fitted), "rb") as audio:
                 sample_count = audio.getnframes()
-                timeline[start:start + sample_count] = np.frombuffer(audio.readframes(sample_count), dtype="<i2")
-            end_ms = segment.start_ms + (sample_count + SAMPLES_PER_MS - 1) // SAMPLES_PER_MS
+                samples = np.frombuffer(audio.readframes(sample_count), dtype="<i2")
+            speech_ms = (sample_count + SAMPLES_PER_MS - 1) // SAMPLES_PER_MS
+            next_start = transcript.segments[number].start_ms if number < len(transcript.segments) else duration_ms
+            if speech_ms > window_ms:
+                # Reserve neighboring source speech and any silence already needed by an earlier line.
+                available_start = max(previous_end, transcript.segments[number - 2].end_ms if number > 1 else 0)
+                start_ms = max(available_start, segment.end_ms - speech_ms)
+                if start_ms + speech_ms > next_start:
+                    raise SegmentTimingError(number, frames, speech_ms, next_start - available_start)
+            else:
+                start_ms = segment.start_ms
+            aligned.append((start_ms, speech_ms, samples))
+            previous_end = start_ms + speech_ms
+
+        # Place each line as close to its original start as possible while protecting later lines.
+        cues = []
+        next_start = duration_ms
+        for index in reversed(range(len(aligned))):
+            earliest_start, speech_ms, samples = aligned[index]
+            segment = transcript.segments[index]
+            next_source_start = transcript.segments[index + 1].start_ms if index + 1 < len(aligned) else duration_ms
+            start_ms = max(earliest_start, min(segment.start_ms, min(next_start, next_source_start) - speech_ms))
+            next_start = start_ms
+            start = start_ms * SAMPLES_PER_MS
+            timeline[start:start + len(samples)] = samples
             cues.append(
-                f"{number}\n{srt_timestamp(segment.start_ms)} --> {srt_timestamp(end_ms)}"
+                f"{index + 1}\n{srt_timestamp(start_ms)} --> {srt_timestamp(start_ms + speech_ms)}"
                 f"\n{segment.translated_text}\n"
             )
 
@@ -169,7 +193,7 @@ def render(
         dub_path = temporary / "dub.wav"
         write_wav(dub_path, timeline.tobytes())
         mux_video(source, stream, dub_path, exports / "dubbed.mp4")
-        (exports / "dubbed.srt").write_text("\n".join(cues), encoding="utf-8")
+        (exports / "dubbed.srt").write_text("\n".join(reversed(cues)), encoding="utf-8")
         if keep_audio:
             dub_path.replace(exports / "dub.wav")
         exports.rename(output)

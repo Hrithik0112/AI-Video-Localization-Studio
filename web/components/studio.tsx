@@ -1,6 +1,7 @@
 "use client";
 
 import { AudioLines } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { ProjectList } from "./studio/project-list";
 import type { StudioPreferences } from "./studio/types";
@@ -14,9 +15,9 @@ export function Studio() {
   return (
     <div className="studio">
       <header className="topbar">
-        <div className="identity">
+        <Link className="identity" href="/">
           <span className="brand-icon"><AudioLines size={21} /></span> Localization Studio
-        </div>
+        </Link>
         <span className="topbar-context"><span className="connection-dot" /> Local workspace</span>
       </header>
       <div className="workspace">

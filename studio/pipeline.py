@@ -2,6 +2,7 @@ import re
 import sys
 import tempfile
 import wave
+from collections.abc import Callable
 from itertools import islice
 from pathlib import Path
 
@@ -14,7 +15,7 @@ from studio.media import (
     mux_video,
     srt_timestamp,
 )
-from studio.models import KOKORO_MODEL, LANGUAGES, WHISPER_MODEL, Segment, StudioError, Transcript
+from studio.models import KOKORO_MODEL, LANGUAGES, WHISPER_MODEL, Segment, SourceSegment, StudioError, Transcript
 
 
 def localize(source: Path, language: str) -> Transcript:
@@ -23,15 +24,25 @@ def localize(source: Path, language: str) -> Transcript:
     with tempfile.TemporaryDirectory(prefix="studio-transcribe-") as directory:
         wav_path = Path(directory) / "source.wav"
         extract_speech(source, wav_path, duration_ms)
-        print("Transcribing English speech with MLX Whisper", file=sys.stderr)
-        try:
-            import mlx_whisper
+        timings = transcribe(wav_path, duration_ms)
+    return Transcript(
+        source_video=source,
+        duration_ms=duration_ms,
+        language=language,
+        segments=translate(timings, language),
+    )
 
-            result = mlx_whisper.transcribe(
-                str(wav_path), path_or_hf_repo=WHISPER_MODEL, language="en", verbose=None
-            )
-        except Exception as error:
-            raise StudioError(f"MLX Whisper transcription failed: {error}") from error
+
+def transcribe(wav_path: Path, duration_ms: int) -> list[SourceSegment]:
+    print("Transcribing English speech with MLX Whisper", file=sys.stderr)
+    try:
+        import mlx_whisper
+
+        result = mlx_whisper.transcribe(
+            str(wav_path), path_or_hf_repo=WHISPER_MODEL, language="en", verbose=None
+        )
+    except Exception as error:
+        raise StudioError(f"MLX Whisper transcription failed: {error}") from error
 
     timings = []
     previous_end = 0
@@ -40,11 +51,14 @@ def localize(source: Path, language: str) -> Transcript:
         start_ms = max(previous_end, round(item["start"] * 1_000))
         end_ms = min(duration_ms, round(item["end"] * 1_000))
         if text and start_ms < end_ms:
-            timings.append((start_ms, end_ms, text))
+            timings.append(SourceSegment(start_ms=start_ms, end_ms=end_ms, source_text=text))
             previous_end = end_ms
     if not timings:
         raise StudioError("No speech was detected. Try a clip with clear English dialogue.")
+    return timings
 
+
+def translate(timings: list[SourceSegment], language: str) -> list[Segment]:
     print(f"Translating {len(timings)} segment(s) with MarianMT", file=sys.stderr)
     try:
         import torch
@@ -54,7 +68,7 @@ def localize(source: Path, language: str) -> Transcript:
         tokenizer = MarianTokenizer.from_pretrained(model_name)
         model = MarianMTModel.from_pretrained(model_name).eval()
         # Whisper can put several sentences in one segment. MarianMT works on sentences.
-        sentences = [re.split(r"(?<=[.!?])\s+(?=[A-Z])", text) for _, _, text in timings]
+        sentences = [re.split(r"(?<=[.!?])\s+(?=[A-Z])", segment.source_text) for segment in timings]
         inputs = tokenizer(
             [sentence for segment in sentences for sentence in segment],
             padding=True,
@@ -67,18 +81,20 @@ def localize(source: Path, language: str) -> Transcript:
     except Exception as error:
         raise StudioError(f"MarianMT translation failed: {error}") from error
 
-    return Transcript(
-        source_video=source,
-        duration_ms=duration_ms,
-        language=language,
-        segments=[
-            Segment(start_ms=start, end_ms=end, source_text=text, translated_text=translation)
-            for (start, end, text), translation in zip(timings, translations, strict=True)
-        ],
-    )
+    return [
+        Segment(**segment.model_dump(), translated_text=text)
+        for segment, text in zip(timings, translations, strict=True)
+    ]
 
 
-def render(transcript: Transcript, output: Path, voice: str | None = None) -> None:
+def render(
+    transcript: Transcript,
+    output: Path,
+    voice: str | None = None,
+    *,
+    report: Callable[[str, int], None] | None = None,
+    keep_audio: bool = False,
+) -> None:
     import numpy as np
 
     _, language_code, voices = LANGUAGES[transcript.language]
@@ -111,6 +127,9 @@ def render(transcript: Transcript, output: Path, voice: str | None = None) -> No
         raw_path = temporary / "raw.wav"
         fitted_path = temporary / "fitted.wav"
         for number, segment in enumerate(transcript.segments, start=1):
+            progress = (number - 1) * 80 // len(transcript.segments)
+            if report:
+                report("synthesizing", 5 + progress)
             print(f"Synthesizing and aligning segment {number}", file=sys.stderr)
             try:
                 chunks = [
@@ -128,6 +147,8 @@ def render(transcript: Transcript, output: Path, voice: str | None = None) -> No
             start = segment.start_ms * SAMPLES_PER_MS
             window = (segment.end_ms - segment.start_ms) * SAMPLES_PER_MS
             fitted_path.unlink(missing_ok=True)
+            if report:
+                report("aligning", 5 + progress + 40 // len(transcript.segments))
             fitted = fit_speech(raw_path, fitted_path, len(pcm), window, number)
             with wave.open(str(fitted), "rb") as audio:
                 sample_count = audio.getnframes()
@@ -139,10 +160,14 @@ def render(transcript: Transcript, output: Path, voice: str | None = None) -> No
             )
 
         print("Exporting dubbed MP4 and SRT", file=sys.stderr)
+        if report:
+            report("dubbing", 90)
         dub_path = temporary / "dub.wav"
         write_wav(dub_path, timeline.tobytes())
         mux_video(source, stream, dub_path, exports / "dubbed.mp4")
         (exports / "dubbed.srt").write_text("\n".join(cues), encoding="utf-8")
+        if keep_audio:
+            dub_path.replace(exports / "dub.wav")
         exports.rename(output)
 
 

@@ -1,0 +1,137 @@
+export type Language = "hi" | "es";
+export type LipSyncProvider = "mock" | "sync";
+
+export type Options = {
+  languages: { id: Language; name: string; voices: string[] }[];
+  sync_enabled: boolean;
+  upload_limit_mb: number;
+};
+
+export type ProjectSummary = {
+  id: string;
+  name: string;
+  language: Language;
+  duration_ms: number;
+};
+
+export type Job = {
+  id: string;
+  kind: "prepare" | "dub" | LipSyncProvider;
+  status: "queued" | "running" | "completed" | "failed";
+  stage: string;
+  progress: number;
+  revision: number;
+  error: string | null;
+  provider_job_id: string | null;
+  provider_terminal: number;
+  submission_started: number;
+};
+
+export type Artifact = {
+  id: string;
+  kind: "dub" | LipSyncProvider;
+  stale: boolean;
+  language: Language;
+};
+
+export type Segment = {
+  id: string;
+  start_ms: number;
+  end_ms: number;
+  source_text: string;
+  translated_text: string;
+};
+
+export type Project = ProjectSummary & {
+  revision: number;
+  voice: string;
+  job: Job | null;
+  segments: Segment[];
+  artifacts: Artifact[];
+};
+
+export type TranscriptEdit = Pick<Segment, "id" | "translated_text">;
+
+export type StudioPreferences = {
+  language: Language;
+  voice: string;
+  provider: LipSyncProvider;
+};
+
+export type StudioProjects = {
+  options: Options | null;
+  projects: ProjectSummary[];
+  selectedId: string | null;
+  project: Project | null;
+  busy: boolean;
+  error: string;
+  setError: (message: string) => void;
+  select: (id: string | null) => void;
+  run: (action: () => Promise<void>) => Promise<void>;
+  refreshProject: () => Promise<void>;
+  refreshProjects: () => Promise<void>;
+};
+
+export type ProjectListProps = {
+  projects: ProjectSummary[];
+  selectedId: string | null;
+  busy: boolean;
+  onSelect: StudioProjects["select"];
+};
+
+export type WorkspaceProps = {
+  studio: StudioProjects;
+  preferences: StudioPreferences;
+  onPreferencesChange: (preferences: StudioPreferences) => void;
+};
+
+export type VideoComparisonProps = {
+  project: Project | null;
+  artifact?: Artifact;
+  language: Language;
+  uploading: boolean;
+  stale: boolean;
+  onUpload: (file?: File) => void;
+  onArtifactChange: (id: string) => void;
+};
+
+export type UploadDropzoneProps = Pick<VideoComparisonProps, "uploading" | "onUpload">;
+
+export type TranscriptEditorProps = {
+  segments: Segment[];
+  language: Language;
+  draft: Record<string, string>;
+  dirty: boolean;
+  active: boolean;
+  busy: boolean;
+  onChange: (id: string, text: string) => void;
+  onSave: () => void;
+};
+
+export type DubSettingsProps = {
+  options: Options | null;
+  language: Language;
+  voice: string;
+  disabled: boolean;
+  canGenerate: boolean;
+  onLanguageChange: (language: Language) => void;
+  onVoiceChange: (voice: string) => void;
+  onGenerate: () => void;
+};
+
+export type LipSyncSettingsProps = {
+  provider: LipSyncProvider;
+  syncEnabled: boolean;
+  disabled: boolean;
+  canSubmit: boolean;
+  consentScope: string;
+  onProviderChange: (provider: LipSyncProvider) => void;
+  onSubmit: (consent: boolean) => void;
+};
+
+export type ProcessingStatusProps = {
+  project: Project | null;
+  loading: boolean;
+  retryDisabled: boolean;
+  onRetry: () => void;
+};

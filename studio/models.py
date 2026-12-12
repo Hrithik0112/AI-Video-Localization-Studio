@@ -15,19 +15,27 @@ class StudioError(Exception):
     pass
 
 
-class Segment(BaseModel):
+class SourceSegment(BaseModel):
     start_ms: int = Field(ge=0)
     end_ms: int = Field(gt=0, le=MAX_VIDEO_MS)
     source_text: str
-    translated_text: str
 
-    @field_validator("source_text", "translated_text")
+    @field_validator("source_text")
     @classmethod
     def normalize_text(cls, value: str) -> str:
         text = " ".join(value.split())
         if not text:
             raise ValueError("Text cannot be empty.")
         return text
+
+
+class Segment(SourceSegment):
+    translated_text: str
+
+    @field_validator("translated_text")
+    @classmethod
+    def normalize_translation(cls, value: str) -> str:
+        return cls.normalize_text(value)
 
 
 class Transcript(BaseModel):

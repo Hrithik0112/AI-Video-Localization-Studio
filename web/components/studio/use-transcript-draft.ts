@@ -19,10 +19,19 @@ export function useTranscriptDraft(project: Project | null) {
     setDraft({});
   }
 
-  async function save(currentProject: Project) {
-    if (!edits.length) return currentProject.revision;
-    const { revision } = await studioApi.saveTranscript(currentProject, edits);
-    clear();
+  async function save(currentProject: Project, segmentId?: string) {
+    const changes = segmentId ? edits.filter((edit) => edit.id === segmentId) : edits;
+    if (!changes.length) return currentProject.revision;
+    const { revision } = await studioApi.saveTranscript(currentProject, changes);
+    if (segmentId) {
+      setDraft((current) => {
+        const next = { ...current };
+        delete next[segmentId];
+        return next;
+      });
+    } else {
+      clear();
+    }
     return revision;
   }
 

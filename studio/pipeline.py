@@ -1,8 +1,11 @@
+import hashlib
+import json
 import re
 import sys
 import tempfile
 import wave
 from collections.abc import Callable
+from importlib.metadata import version
 from itertools import islice
 from pathlib import Path
 
@@ -94,6 +97,8 @@ def render(
     *,
     report: Callable[[str, int], None] | None = None,
     keep_audio: bool = False,
+    cache_dir: Path | None = None,
+    regenerate_segment: int | None = None,
 ) -> None:
     import numpy as np
 
@@ -109,13 +114,10 @@ def render(
     if duration_ms != transcript.duration_ms:
         raise StudioError("The source video's duration changed. Prepare a new transcript.")
 
-    print(f"Loading Kokoro voice {voice}", file=sys.stderr)
-    try:
-        from kokoro import KPipeline
-
-        tts = KPipeline(lang_code=language_code, repo_id=KOKORO_MODEL, device="cpu")
-    except Exception as error:
-        raise StudioError(f"Could not initialize Kokoro: {error}") from error
+    tts = None
+    cache_version = version("kokoro") if cache_dir is not None else None
+    if cache_dir is not None:
+        cache_dir.mkdir(parents=True, exist_ok=True)
 
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".studio-render-", dir=output.parent) as directory:
@@ -128,28 +130,30 @@ def render(
         fitted_path = temporary / "fitted.wav"
         for number, segment in enumerate(transcript.segments, start=1):
             progress = (number - 1) * 80 // len(transcript.segments)
-            if report:
-                report("synthesizing", 5 + progress)
-            print(f"Synthesizing and aligning segment {number}", file=sys.stderr)
-            try:
-                chunks = [
-                    audio.detach().cpu().numpy()
-                    for _, _, audio in tts(segment.translated_text, voice=voice)
-                    if audio is not None and audio.numel()
-                ]
-            except Exception as error:
-                raise StudioError(f"Kokoro could not synthesize segment {number}: {error}") from error
-            if not chunks:
-                raise StudioError(f"Kokoro produced no speech for segment {number}. Edit its translated_text.")
-            speech = np.concatenate(chunks)
-            pcm = (np.clip(speech, -1, 1) * 32_767).astype("<i2")
-            write_wav(raw_path, pcm.tobytes())
+            speech_path = raw_path
+            if cache_dir is not None:
+                settings = (KOKORO_MODEL, cache_version, language_code, voice, SPEECH_RATE, segment.translated_text)
+                key = hashlib.sha256(json.dumps(settings).encode()).hexdigest()
+                speech_path = cache_dir / f"{key}.wav"
+            if cache_dir is None or not speech_path.is_file() or number == regenerate_segment:
+                if report:
+                    report("synthesizing", 5 + progress)
+                if tts is None:
+                    tts = kokoro_pipeline(language_code, voice)
+                synthesize_segment(tts, voice, segment.translated_text, number, raw_path)
+                if cache_dir is not None:
+                    raw_path.replace(speech_path)
+            else:
+                print(f"Reusing speech for segment {number}", file=sys.stderr)
+
+            with wave.open(str(speech_path), "rb") as audio:
+                frames = audio.getnframes()
             start = segment.start_ms * SAMPLES_PER_MS
             window = (segment.end_ms - segment.start_ms) * SAMPLES_PER_MS
             fitted_path.unlink(missing_ok=True)
             if report:
                 report("aligning", 5 + progress + 40 // len(transcript.segments))
-            fitted = fit_speech(raw_path, fitted_path, len(pcm), window, number)
+            fitted = fit_speech(speech_path, fitted_path, frames, window, number)
             with wave.open(str(fitted), "rb") as audio:
                 sample_count = audio.getnframes()
                 timeline[start:start + sample_count] = np.frombuffer(audio.readframes(sample_count), dtype="<i2")
@@ -169,6 +173,34 @@ def render(
         if keep_audio:
             dub_path.replace(exports / "dub.wav")
         exports.rename(output)
+
+
+def kokoro_pipeline(language_code: str, voice: str):
+    print(f"Loading Kokoro voice {voice}", file=sys.stderr)
+    try:
+        from kokoro import KPipeline
+
+        return KPipeline(lang_code=language_code, repo_id=KOKORO_MODEL, device="cpu")
+    except Exception as error:
+        raise StudioError(f"Could not initialize Kokoro: {error}") from error
+
+
+def synthesize_segment(tts, voice: str, text: str, number: int, output: Path) -> None:
+    import numpy as np
+
+    print(f"Synthesizing segment {number}", file=sys.stderr)
+    try:
+        chunks = [
+            audio.detach().cpu().numpy()
+            for _, _, audio in tts(text, voice=voice)
+            if audio is not None and audio.numel()
+        ]
+    except Exception as error:
+        raise StudioError(f"Kokoro could not synthesize segment {number}: {error}") from error
+    if not chunks:
+        raise StudioError(f"Kokoro produced no speech for segment {number}. Edit its translated_text.")
+    pcm = (np.clip(np.concatenate(chunks), -1, 1) * 32_767).astype("<i2")
+    write_wav(output, pcm.tobytes())
 
 
 def write_wav(path: Path, frames: bytes) -> None:

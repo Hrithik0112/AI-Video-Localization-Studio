@@ -12,6 +12,18 @@ SAMPLES_PER_MS = SPEECH_RATE // 1_000
 MAX_TEMPO = 1.2
 
 
+class SegmentTimingError(StudioError):
+    def __init__(self, number: int, samples: int, window: int) -> None:
+        self.number = number
+        self.spoken_ms = (samples * 1_000 + SPEECH_RATE - 1) // SPEECH_RATE
+        self.window_ms = window // SAMPLES_PER_MS
+        super().__init__(
+            f"Segment {number} needs {samples / SPEECH_RATE:.2f}s of speech but has "
+            f"{window / SPEECH_RATE:.2f}s available. Shorten its translation and regenerate "
+            f"(maximum speed: {MAX_TEMPO:.2f}x)."
+        )
+
+
 def media_command(program: str, *args: str) -> bytes:
     if shutil.which(program) is None:
         raise StudioError(f"{program} is required. Install FFmpeg and check your PATH.")
@@ -78,11 +90,7 @@ def fit_speech(source: Path, target: Path, samples: int, window: int, number: in
         with wave.open(str(target), "rb") as wav:
             if 0 < wav.getnframes() <= window:
                 return target
-    raise StudioError(
-        f"Segment {number} needs {samples / SPEECH_RATE:.2f}s of speech but has "
-        f"{window / SPEECH_RATE:.2f}s available. Shorten its translated_text and run render again "
-        f"(maximum speed: {MAX_TEMPO:.2f}x)."
-    )
+    raise SegmentTimingError(number, samples, window)
 
 
 def mux_video(source: Path, stream: int, dubbing: Path, target: Path) -> None:

@@ -9,7 +9,7 @@ import { Workspace } from "./studio/workspace";
 
 export function Studio() {
   const studio = useStudioProjects();
-  const [preferences, setPreferences] = useState<StudioPreferences>({ language: "hi", voice: "", provider: "mock" });
+  const [preferences, setPreferences] = useState<StudioPreferences>({ language: "hi", voice: "" });
 
   return (
     <div className="studio">

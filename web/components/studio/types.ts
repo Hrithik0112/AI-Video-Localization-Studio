@@ -1,9 +1,10 @@
 export type Language = "hi" | "es";
-export type LipSyncProvider = "mock" | "sync";
+export type LipSyncProvider = "mock" | "local" | "sync";
 
 export type Options = {
   languages: { id: Language; name: string; voices: string[] }[];
   sync_enabled: boolean;
+  local_lipsync_enabled: boolean;
   upload_limit_mb: number;
 };
 
@@ -25,6 +26,9 @@ export type Job = {
   provider_job_id: string | null;
   provider_terminal: number;
   submission_started: number;
+  timing_segment_number: number | null;
+  timing_spoken_ms: number | null;
+  timing_window_ms: number | null;
 };
 
 export type Artifact = {
@@ -55,7 +59,7 @@ export type TranscriptEdit = Pick<Segment, "id" | "translated_text">;
 export type StudioPreferences = {
   language: Language;
   voice: string;
-  provider: LipSyncProvider;
+  provider?: LipSyncProvider;
 };
 
 export type StudioProjects = {
@@ -104,8 +108,10 @@ export type TranscriptEditorProps = {
   dirty: boolean;
   active: boolean;
   busy: boolean;
+  timing: { number: number; spokenMs: number; windowMs: number } | null;
   onChange: (id: string, text: string) => void;
   onSave: () => void;
+  onRegenerate: (id: string) => void;
 };
 
 export type DubSettingsProps = {
@@ -122,6 +128,7 @@ export type DubSettingsProps = {
 export type LipSyncSettingsProps = {
   provider: LipSyncProvider;
   syncEnabled: boolean;
+  localEnabled: boolean;
   disabled: boolean;
   canSubmit: boolean;
   consentScope: string;

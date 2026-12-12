@@ -25,7 +25,7 @@ export function ProcessingStatus({ project, loading, retryDisabled, onRetry }: P
     : currentJob ? stages[currentJob.stage]
     : project ? "Ready to generate"
     : loading ? "Loading project" : "Ready to upload";
-  const canRetry = currentJob?.status === "failed" && !(
+  const canRetry = currentJob?.status === "failed" && currentJob.timing_segment_number === null && !(
     currentJob.kind === "sync" &&
     (currentJob.provider_terminal || (currentJob.submission_started && !currentJob.provider_job_id))
   );

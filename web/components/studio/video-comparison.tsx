@@ -80,7 +80,7 @@ export function VideoComparison({
       </section>
       {artifact && stale && (
         <p className="stale-note">
-          <Clock3 size={15} /> This preview is from an earlier revision. Generate a new dub to export the current edits.
+          <Clock3 size={15} /> This preview is out of date. Generate a new output to export the current edits.
         </p>
       )}
     </>

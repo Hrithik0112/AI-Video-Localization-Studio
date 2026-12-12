@@ -1,6 +1,6 @@
 import type { Artifact, Job } from "./types";
 
-const artifactNames = { dub: "Dubbed only", mock: "Mock · dubbed only", sync: "Lip-synced" };
+const artifactNames = { dub: "Dubbed only", mock: "Mock · dubbed only", local: "Lip-synced · Wav2Lip", sync: "Lip-synced · Sync Labs" };
 
 export const languageNames = { hi: "Hindi", es: "Spanish" };
 

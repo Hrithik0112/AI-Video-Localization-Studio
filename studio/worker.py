@@ -9,7 +9,8 @@ from uuid import uuid4
 from pydantic import TypeAdapter
 
 from studio.lipsync import run_sync
-from studio.media import extract_speech, inspect_source, media_command
+from studio.local_lipsync import run_local
+from studio.media import SegmentTimingError, extract_speech, inspect_source, media_command
 from studio.models import Segment, SourceSegment, StudioError, Transcript
 from studio.pipeline import render, transcribe, translate
 from studio.store import claim_job, data_root, database, initialize, job_directory, project_directory, report
@@ -81,9 +82,17 @@ def run_job(job: sqlite3.Row) -> None:
                 job["voice"],
                 report=lambda stage, progress: report(job["id"], stage, progress),
                 keep_audio=True,
+                cache_dir=source.parent / "segment-audio",
+                regenerate_segment=next(
+                    (number for number, row in enumerate(rows, start=1)
+                     if row["id"] == job["regenerate_segment_id"]),
+                    None,
+                ),
             )
     elif job["kind"] == "sync":
         run_sync(job, duration_ms)
+    elif job["kind"] == "local":
+        run_local(job, duration_ms)
     else:
         report(job["id"], "lipsyncing", 60)
         if not (job_directory(job["dub_id"]) / "dubbed.mp4").is_file():
@@ -134,11 +143,16 @@ def work() -> None:
                     log.warning("Job %s failed: %s", job["id"], error)
                 else:
                     log.exception("Job %s failed", job["id"])
+                timing = (
+                    (error.number, error.spoken_ms, error.window_ms)
+                    if isinstance(error, SegmentTimingError) else (None, None, None)
+                )
                 with database(write=True) as db:
                     db.execute(
-                        """UPDATE jobs SET status = 'failed', error = ?, updated_at = CURRENT_TIMESTAMP
+                        """UPDATE jobs SET status = 'failed', error = ?, timing_segment_number = ?,
+                           timing_spoken_ms = ?, timing_window_ms = ?, updated_at = CURRENT_TIMESTAMP
                            WHERE id = ?""",
-                        (str(error)[:1500], job["id"]),
+                        (str(error)[:1500], *timing, job["id"]),
                     )
 
 

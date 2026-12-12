@@ -37,8 +37,8 @@ export const studioApi = {
     write(`/projects/${project.id}/voice`, { voice, revision: project.revision }, "PATCH"),
   saveTranscript: (project: Project, segments: TranscriptEdit[]) =>
     write<{ revision: number }>(`/projects/${project.id}/segments`, { segments, revision: project.revision }, "PATCH"),
-  generate: (projectId: string, revision: number) =>
-    write(`/projects/${projectId}/generate`, { revision }),
+  generate: (projectId: string, revision: number, segmentId?: string) =>
+    write(`/projects/${projectId}/generate`, { revision, segment_id: segmentId }),
   sync: (project: Project, provider: LipSyncProvider, consent: boolean) =>
     write(`/projects/${project.id}/lipsync`, { revision: project.revision, provider, consent }),
   retry: (jobId: string) => write(`/jobs/${jobId}/retry`, {}),

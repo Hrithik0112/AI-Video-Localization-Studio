@@ -19,9 +19,15 @@ export function Workspace({ studio, preferences, onPreferencesChange }: Workspac
   const language = project?.language ?? preferences.language;
   const defaultVoice = options?.languages.find((option) => option.id === language)?.voices[0];
   const voice = project?.voice || preferences.voice || defaultVoice || "";
+  const provider = preferences.provider ?? (options?.local_lipsync_enabled ? "local" : "mock");
   const artifact = project?.artifacts.find((item) => item.id === outputId) ?? project?.artifacts[0];
   const stale = !!artifact?.stale || transcript.dirty;
   const hasCurrentDub = !!project?.artifacts.some((item) => item.kind === "dub" && !item.stale);
+  const job = project?.job;
+  const timing = job?.status === "failed" && job.revision === project?.revision &&
+    job.timing_segment_number !== null && job.timing_spoken_ms !== null && job.timing_window_ms !== null
+    ? { number: job.timing_segment_number, spokenMs: job.timing_spoken_ms, windowMs: job.timing_window_ms }
+    : null;
 
   function upload(file?: File) {
     if (!file || busy) return;
@@ -76,12 +82,12 @@ export function Workspace({ studio, preferences, onPreferencesChange }: Workspac
     });
   }
 
-  function generate() {
+  function generate(segmentId?: string) {
     if (!project) return;
     void run(async () => {
-      const revision = await transcript.save(project);
-      if (transcript.dirty) await refreshProject();
-      await studioApi.generate(project.id, revision);
+      const revision = await transcript.save(project, segmentId);
+      if (revision !== project.revision) await refreshProject();
+      await studioApi.generate(project.id, revision, segmentId);
       setOutputId("");
       await refreshProject();
     });
@@ -90,7 +96,7 @@ export function Workspace({ studio, preferences, onPreferencesChange }: Workspac
   function sync(consent: boolean) {
     if (!project) return;
     void run(async () => {
-      await studioApi.sync(project, preferences.provider, consent);
+      await studioApi.sync(project, provider, consent);
       setOutputId("");
       await refreshProject();
     });
@@ -125,14 +131,15 @@ export function Workspace({ studio, preferences, onPreferencesChange }: Workspac
         <VideoComparison project={project} artifact={artifact} language={language} uploading={busy} stale={stale}
           onUpload={upload} onArtifactChange={setOutputId} />
         <TranscriptEditor segments={project?.segments ?? []} language={language} draft={transcript.draft}
-          dirty={transcript.dirty} active={active} busy={busy} onChange={transcript.change} onSave={saveTranscript} />
+          dirty={transcript.dirty} active={active} busy={busy} timing={timing}
+          onChange={transcript.change} onSave={saveTranscript} onRegenerate={generate} />
       </main>
 
       <aside className="settings" aria-label="Localization settings">
         <DubSettings options={options} language={language} voice={voice} disabled={busy || active}
           canGenerate={!!project?.segments.length} onLanguageChange={changeLanguage} onVoiceChange={changeVoice}
-          onGenerate={generate} />
-        <LipSyncSettings provider={preferences.provider} syncEnabled={!!options?.sync_enabled}
+          onGenerate={() => generate()} />
+        <LipSyncSettings provider={provider} syncEnabled={!!options?.sync_enabled} localEnabled={!!options?.local_lipsync_enabled}
           disabled={busy || active} canSubmit={hasCurrentDub && !transcript.dirty}
           consentScope={`${project?.revision ?? 0}:${project?.job?.id ?? ""}`}
           onProviderChange={(provider) => onPreferencesChange({ ...preferences, provider })} onSubmit={sync} />

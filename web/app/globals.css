@@ -158,6 +158,9 @@ th:last-child, td:last-child { padding-right: 15px; width: 46%; }
 td { vertical-align: top; font-size: 13px; line-height: 1.5; }
 .time-cell { white-space: nowrap; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 td textarea { width: 100%; min-width: 105px; line-height: 1.45; padding: 7px 8px; resize: vertical; color: var(--ink); background: #fbfdfb; border: 1px solid #d8e3db; border-radius: 7px; }
+td textarea[aria-invalid="true"] { border-color: #bf6959; }
+.segment-timing { color: #903323; font-size: 12px; margin: 4px 0 1px; }
+.button.segment-regenerate { padding: 4px 5px; min-height: 27px; font-size: 11px; color: var(--accent-dark); }
 
 .settings { display: flex; flex-direction: column; gap: 13px; padding: 31px 22px 40px 0; min-width: 0; align-self: start; }
 .settings-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 15px; }

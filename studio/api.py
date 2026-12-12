@@ -11,6 +11,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 
+from studio.local_lipsync import local_available
 from studio.media import inspect_source
 from studio.models import LANGUAGES, Segment, StudioError
 from studio.store import database, enqueue, initialize, job_directory, project_directory
@@ -64,8 +65,12 @@ class Revision(BaseModel):
     revision: int = Field(ge=1)
 
 
+class Generate(Revision):
+    segment_id: str | None = None
+
+
 class LipSync(Revision):
-    provider: Literal["mock", "sync"]
+    provider: Literal["mock", "local", "sync"]
     consent: bool = False
 
 
@@ -104,7 +109,7 @@ def voice_for(language: str, voice: str | None) -> str:
 
 def latest_artifacts(db: sqlite3.Connection, project: sqlite3.Row) -> list[dict]:
     rows = db.execute(
-        """SELECT j.id, j.kind, j.revision, j.language, j.voice
+        """SELECT j.id, j.kind, j.revision, j.language, j.voice, j.dub_id
            FROM jobs j
            WHERE j.project_id = ? AND j.status = 'completed' AND j.kind != 'prepare'
              AND j.rowid = (SELECT MAX(other.rowid) FROM jobs other
@@ -113,7 +118,18 @@ def latest_artifacts(db: sqlite3.Connection, project: sqlite3.Row) -> list[dict]
            ORDER BY j.revision DESC, j.rowid DESC""",
         (project["id"],),
     )
-    return [dict(row) | {"stale": row["revision"] != project["revision"]} for row in rows]
+    artifacts = list(rows)
+    current_dub = next(
+        (row["id"] for row in artifacts if row["kind"] == "dub" and row["revision"] == project["revision"]),
+        None,
+    )
+    return [
+        dict(row) | {
+            "stale": row["revision"] != project["revision"]
+            or (row["dub_id"] is not None and row["dub_id"] != current_dub)
+        }
+        for row in artifacts
+    ]
 
 
 @app.get("/health")
@@ -130,6 +146,7 @@ def options() -> dict:
             for code, (_, _, voices) in LANGUAGES.items()
         ],
         "sync_enabled": bool(os.environ.get("SYNC_API_KEY")),
+        "local_lipsync_enabled": local_available(),
         "upload_limit_mb": UPLOAD_LIMIT // (1024 * 1024),
     }
 
@@ -280,17 +297,23 @@ def change_segments(project_id: str, data: TranscriptChange) -> dict:
 
 
 @app.post("/projects/{project_id}/generate", status_code=202)
-def generate(project_id: str, data: Revision) -> dict:
+def generate(project_id: str, data: Generate) -> dict:
     with database(write=True) as db:
         project = project_row(db, project_id)
         assert_editable(db, project, data.revision)
         if not db.execute("SELECT 1 FROM segments WHERE project_id = ?", (project_id,)).fetchone():
             raise HTTPException(409, "Prepare the translated transcript before generating a dub.")
-        return {"job_id": enqueue(db, project, "dub")}
+        if data.segment_id is not None and not db.execute(
+            "SELECT 1 FROM segments WHERE project_id = ? AND id = ?", (project_id, data.segment_id)
+        ).fetchone():
+            raise HTTPException(404, "The selected segment is not part of this transcript.")
+        return {"job_id": enqueue(db, project, "dub", regenerate_segment_id=data.segment_id)}
 
 
 @app.post("/projects/{project_id}/lipsync", status_code=202)
 def lipsync(project_id: str, data: LipSync) -> dict:
+    if data.provider == "local" and not local_available():
+        raise HTTPException(409, "Configure Wav2Lip on the API and worker to enable local lip-sync.")
     if data.provider == "sync" and not (data.consent and os.environ.get("SYNC_API_KEY")):
         raise HTTPException(409, "Sync needs a server API key and consent to send this project's media.")
     with database(write=True) as db:
@@ -320,6 +343,8 @@ def retry(job_id: str) -> dict:
             raise HTTPException(409, "Only failed jobs can be retried.")
         project = project_row(db, job["project_id"])
         assert_editable(db, project, job["revision"])
+        if job["timing_segment_number"] is not None:
+            raise HTTPException(409, "Shorten the flagged translation and regenerate the segment.")
         if job["kind"] == "sync" and (
             job["provider_terminal"] or (job["submission_started"] and not job["provider_job_id"])
         ):
@@ -362,7 +387,7 @@ def export_media(
         if format == "srt" or job["kind"] == "mock":
             directory = job_directory(job["dub_id"] or job_id)
             path = directory / f"dubbed.{format}"
-        elif job["kind"] == "sync":
+        elif job["kind"] in {"sync", "local"}:
             path = job_directory(job_id) / "synced.mp4"
         else:
             path = job_directory(job_id) / "dubbed.mp4"

@@ -5,6 +5,29 @@ from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
+JOB_SCHEMA = """
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    kind TEXT NOT NULL CHECK (kind IN ('prepare', 'dub', 'mock', 'local', 'sync')),
+    revision INTEGER NOT NULL,
+    language TEXT NOT NULL,
+    voice TEXT NOT NULL,
+    dub_id TEXT REFERENCES {table}(id),
+    status TEXT NOT NULL DEFAULT 'queued',
+    stage TEXT NOT NULL DEFAULT 'queued',
+    progress INTEGER NOT NULL DEFAULT 0,
+    error TEXT,
+    submission_started INTEGER NOT NULL DEFAULT 0,
+    provider_job_id TEXT,
+    provider_terminal INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    regenerate_segment_id TEXT,
+    timing_segment_number INTEGER,
+    timing_spoken_ms INTEGER,
+    timing_window_ms INTEGER
+"""
+
 
 def data_root() -> Path:
     default = Path(__file__).resolve().parent.parent / ".studio-data"
@@ -47,28 +70,25 @@ def initialize() -> None:
                 source_text TEXT NOT NULL,
                 translated_text TEXT NOT NULL
             );
-            CREATE TABLE IF NOT EXISTS jobs (
-                id TEXT PRIMARY KEY,
-                project_id TEXT NOT NULL REFERENCES projects(id),
-                kind TEXT NOT NULL CHECK (kind IN ('prepare', 'dub', 'mock', 'sync')),
-                revision INTEGER NOT NULL,
-                language TEXT NOT NULL,
-                voice TEXT NOT NULL,
-                dub_id TEXT REFERENCES jobs(id),
-                status TEXT NOT NULL DEFAULT 'queued',
-                stage TEXT NOT NULL DEFAULT 'queued',
-                progress INTEGER NOT NULL DEFAULT 0,
-                error TEXT,
-                submission_started INTEGER NOT NULL DEFAULT 0,
-                provider_job_id TEXT,
-                provider_terminal INTEGER NOT NULL DEFAULT 0,
-                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-            );
-            CREATE INDEX IF NOT EXISTS jobs_by_project ON jobs(project_id);
             CREATE INDEX IF NOT EXISTS segments_by_project ON segments(project_id, start_ms);
+        """)
+        db.execute("BEGIN IMMEDIATE")
+        db.execute(f"CREATE TABLE IF NOT EXISTS jobs ({JOB_SCHEMA.format(table='jobs')})")
+        columns = {column["name"] for column in db.execute("PRAGMA table_info(jobs)")}
+        if "regenerate_segment_id" not in columns:
+            # Rebuild the CHECK constraint while preserving IDs, references, and queue order.
+            db.execute(f"CREATE TABLE jobs_v3 ({JOB_SCHEMA.format(table='jobs_v3')})")
+            retained = (
+                "rowid, id, project_id, kind, revision, language, voice, dub_id, status, stage, "
+                "progress, error, submission_started, provider_job_id, provider_terminal, created_at, updated_at"
+            )
+            db.execute(f"INSERT INTO jobs_v3 ({retained}) SELECT {retained} FROM jobs")
+            db.execute("DROP TABLE jobs")
+            db.execute("ALTER TABLE jobs_v3 RENAME TO jobs")
+        db.execute("CREATE INDEX IF NOT EXISTS jobs_by_project ON jobs(project_id)")
+        db.execute("""
             CREATE UNIQUE INDEX IF NOT EXISTS one_active_job_per_project ON jobs(project_id)
-                WHERE status IN ('queued', 'running');
+            WHERE status IN ('queued', 'running')
         """)
 
 
@@ -85,12 +105,15 @@ def enqueue(
     project: sqlite3.Row,
     kind: str,
     dub_id: str | None = None,
+    *,
+    regenerate_segment_id: str | None = None,
 ) -> str:
     job_id = uuid4().hex
     db.execute(
-        """INSERT INTO jobs (id, project_id, kind, revision, language, voice, dub_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?)""",
-        (job_id, project["id"], kind, project["revision"], project["language"], project["voice"], dub_id),
+        """INSERT INTO jobs (id, project_id, kind, revision, language, voice, dub_id, regenerate_segment_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        (job_id, project["id"], kind, project["revision"], project["language"], project["voice"],
+         dub_id, regenerate_segment_id),
     )
     return job_id
 

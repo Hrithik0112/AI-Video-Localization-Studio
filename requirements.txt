@@ -1,0 +1,9 @@
+fastapi>=0.115,<1
+uvicorn>=0.34,<1
+pydantic>=2.9,<3
+mlx-whisper==0.4.3
+kokoro==0.9.4
+transformers>=4.50,<5
+torch>=2.6,<3
+sentencepiece>=0.2,<1
+numpy>=1.26,<3

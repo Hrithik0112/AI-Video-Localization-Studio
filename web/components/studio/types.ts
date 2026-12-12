@@ -21,6 +21,7 @@ export type Job = {
   status: "queued" | "running" | "completed" | "failed";
   stage: string;
   progress: number;
+  updated_at: string;
   revision: number;
   error: string | null;
   provider_job_id: string | null;
@@ -29,6 +30,7 @@ export type Job = {
   timing_segment_number: number | null;
   timing_spoken_ms: number | null;
   timing_window_ms: number | null;
+  timing_fitted_ms: number | null;
 };
 
 export type Artifact = {
@@ -81,6 +83,8 @@ export type ProjectListProps = {
   selectedId: string | null;
   busy: boolean;
   onSelect: StudioProjects["select"];
+  collapsed: boolean;
+  onToggle: () => void;
 };
 
 export type WorkspaceProps = {
@@ -108,7 +112,7 @@ export type TranscriptEditorProps = {
   dirty: boolean;
   active: boolean;
   busy: boolean;
-  timing: { number: number; spokenMs: number; windowMs: number } | null;
+  timing: { number: number; spokenMs: number; windowMs: number; fittedMs: number | null } | null;
   onChange: (id: string, text: string) => void;
   onSave: () => void;
   onRegenerate: (id: string) => void;

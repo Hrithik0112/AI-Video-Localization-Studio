@@ -1,4 +1,4 @@
-import { ArrowDownToLine, Captions, CircleAlert } from "lucide-react";
+import { ArrowDownToLine, Captions, CircleAlert, Clock3, Languages } from "lucide-react";
 import { useState } from "react";
 import { Button } from "../button";
 import { exportURL, studioApi } from "./api";
@@ -6,6 +6,7 @@ import { isActive, languageNames, timecode } from "./display";
 import { DubSettings } from "./dub-settings";
 import { LipSyncSettings } from "./lip-sync-settings";
 import { ProcessingStatus } from "./processing-status";
+import { ProjectActions } from "./project-actions";
 import { TranscriptEditor } from "./transcript-editor";
 import type { Language, WorkspaceProps } from "./types";
 import { useTranscriptDraft } from "./use-transcript-draft";
@@ -26,7 +27,8 @@ export function Workspace({ studio, preferences, onPreferencesChange }: Workspac
   const job = project?.job;
   const timing = job?.status === "failed" && job.revision === project?.revision &&
     job.timing_segment_number !== null && job.timing_spoken_ms !== null && job.timing_window_ms !== null
-    ? { number: job.timing_segment_number, spokenMs: job.timing_spoken_ms, windowMs: job.timing_window_ms }
+    ? { number: job.timing_segment_number, spokenMs: job.timing_spoken_ms, windowMs: job.timing_window_ms,
+        fittedMs: job.timing_fitted_ms }
     : null;
 
   function upload(file?: File) {
@@ -116,8 +118,16 @@ export function Workspace({ studio, preferences, onPreferencesChange }: Workspac
       <main className="main-panel">
         <div className="page-heading">
           <div className="heading-text">
-            <h1>{project ? project.name : "Localize a video"}</h1>
-            <p>{project ? `English → ${languageNames[project.language]} · ${timecode(project.duration_ms)}` : "Translate, review, and dub a short English clip."}</p>
+            <div className="project-heading">
+              <h1>{project ? project.name : "Localize a video"}</h1>
+              {project && <ProjectActions project={project} studio={studio} />}
+            </div>
+            {project ? (
+              <p className="project-meta">
+                <span><Languages size={15} aria-hidden /> English → {languageNames[project.language]}</span>
+                <span><Clock3 size={15} aria-hidden /> {timecode(project.duration_ms)}</span>
+              </p>
+            ) : <p>Translate, review, and dub a short English clip.</p>}
           </div>
           {project && artifact && !stale && (
             <div className="exports">

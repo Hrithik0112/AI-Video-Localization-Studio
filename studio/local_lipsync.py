@@ -53,7 +53,7 @@ def run_local(job: sqlite3.Row, duration_ms: int) -> None:
         temporary = Path(folder)
         (temporary / "temp").mkdir()
         _, stream = inspect_source(source)
-        report(job["id"], "lipsyncing", 10)
+        report(job["id"], "wav2lip_preparing", 10)
         media_command(
             "ffmpeg", "-v", "error", "-i", str(source), "-map", f"0:{stream}", "-an",
             "-vf", "fps=25,scale='min(960,iw)':'min(540,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
@@ -64,10 +64,10 @@ def run_local(job: sqlite3.Row, duration_ms: int) -> None:
             "ffmpeg", "-v", "error", "-i", str(audio), "-af", "apad=pad_dur=0.22",
             "-ar", "16000", "-c:a", "pcm_s16le", str(temporary / "audio.wav"),
         )
-        report(job["id"], "lipsyncing", 30)
         environment = os.environ.copy()
         environment.pop("SYNC_API_KEY", None)
         environment["TORCH_FORCE_WEIGHTS_ONLY_LOAD"] = "1"
+        report(job["id"], "wav2lip_inference", 30)
         try:
             result = subprocess.run(
                 [str(python), str(runtime), str(upstream), "--checkpoint_path", str(checkpoint),
@@ -88,7 +88,7 @@ def run_local(job: sqlite3.Row, duration_ms: int) -> None:
             detail = message[-1][:300] if message else "No output video was produced."
             raise StudioError(f"Wav2Lip failed. Check the local installation and checkpoints. {detail}")
 
-        report(job["id"], "dubbing", 90)
+        report(job["id"], "wav2lip_finalizing", 90)
         output = temporary / "synced.mp4"
         media_command(
             "ffmpeg", "-v", "error", "-i", str(frames), "-i", str(audio),

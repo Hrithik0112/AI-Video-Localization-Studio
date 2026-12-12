@@ -144,13 +144,14 @@ def work() -> None:
                 else:
                     log.exception("Job %s failed", job["id"])
                 timing = (
-                    (error.number, error.spoken_ms, error.window_ms)
-                    if isinstance(error, SegmentTimingError) else (None, None, None)
+                    (error.number, error.spoken_ms, error.window_ms, error.fitted_ms)
+                    if isinstance(error, SegmentTimingError) else (None, None, None, None)
                 )
                 with database(write=True) as db:
                     db.execute(
                         """UPDATE jobs SET status = 'failed', error = ?, timing_segment_number = ?,
-                           timing_spoken_ms = ?, timing_window_ms = ?, updated_at = CURRENT_TIMESTAMP
+                           timing_spoken_ms = ?, timing_window_ms = ?, timing_fitted_ms = ?,
+                           updated_at = CURRENT_TIMESTAMP
                            WHERE id = ?""",
                         (str(error)[:1500], *timing, job["id"]),
                     )

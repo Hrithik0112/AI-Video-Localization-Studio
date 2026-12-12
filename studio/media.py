@@ -13,14 +13,14 @@ MAX_TEMPO = 1.2
 
 
 class SegmentTimingError(StudioError):
-    def __init__(self, number: int, samples: int, window: int) -> None:
+    def __init__(self, number: int, samples: int, fitted_ms: int, window_ms: int) -> None:
         self.number = number
-        self.spoken_ms = (samples * 1_000 + SPEECH_RATE - 1) // SPEECH_RATE
-        self.window_ms = window // SAMPLES_PER_MS
+        self.spoken_ms = (samples + SAMPLES_PER_MS - 1) // SAMPLES_PER_MS
+        self.fitted_ms = fitted_ms
+        self.window_ms = window_ms
         super().__init__(
-            f"Segment {number} needs {samples / SPEECH_RATE:.2f}s of speech but has "
-            f"{window / SPEECH_RATE:.2f}s available. Shorten its translation and regenerate "
-            f"(maximum speed: {MAX_TEMPO:.2f}x)."
+            f"Segment {number} needs {(fitted_ms - window_ms) / 1_000:.3f}s less speech "
+            f"at {MAX_TEMPO:.2f}× speed. Shorten its translation and regenerate."
         )
 
 
@@ -76,21 +76,25 @@ def extract_speech(source: Path, target: Path, duration_ms: int) -> None:
     )
 
 
-def fit_speech(source: Path, target: Path, samples: int, window: int, number: int) -> Path:
+def fit_speech(source: Path, target: Path, samples: int, window: int) -> Path:
     if samples <= window:
         return source
-    ratio = samples / window
-    if ratio <= MAX_TEMPO:
-        # Allow for the filter's sample-count rounding without truncating its output.
-        tempo = min(MAX_TEMPO, ratio * 1.02)
+    # Try the original slot first. Use the measured maximum-speed audio if it still runs long.
+    tempo = min(MAX_TEMPO, samples / window * 1.02)
+    while True:
         media_command(
             "ffmpeg", "-v", "error", "-i", str(source), "-af", f"atempo={tempo:.6f}",
             "-c:a", "pcm_s16le", str(target),
         )
         with wave.open(str(target), "rb") as wav:
-            if 0 < wav.getnframes() <= window:
+            frames = wav.getnframes()
+            if frames == 0:
+                # Very short inputs can be dropped by atempo. Keep the original waveform.
+                return source
+            if frames <= window or tempo == MAX_TEMPO:
                 return target
-    raise SegmentTimingError(number, samples, window)
+        target.unlink()
+        tempo = MAX_TEMPO
 
 
 def mux_video(source: Path, stream: int, dubbing: Path, target: Path) -> None:

@@ -17,7 +17,7 @@ export type ProjectSummary = {
 
 export type Job = {
   id: string;
-  kind: "prepare" | "dub" | LipSyncProvider;
+  kind: "prepare" | "dub" | "timing" | LipSyncProvider;
   status: "queued" | "running" | "completed" | "failed";
   stage: string;
   progress: number;
@@ -31,6 +31,11 @@ export type Job = {
   timing_spoken_ms: number | null;
   timing_window_ms: number | null;
   timing_fitted_ms: number | null;
+};
+
+export type TimingCheck = Pick<Job, "status" | "error" | "timing_window_ms" | "timing_fitted_ms"> & {
+  timing_segment_id: string;
+  timing_text: string;
 };
 
 export type Artifact = {
@@ -54,6 +59,7 @@ export type Project = ProjectSummary & {
   job: Job | null;
   segments: Segment[];
   artifacts: Artifact[];
+  timing_checks: TimingCheck[];
 };
 
 export type TranscriptEdit = Pick<Segment, "id" | "translated_text">;
@@ -113,9 +119,11 @@ export type TranscriptEditorProps = {
   active: boolean;
   busy: boolean;
   timing: { number: number; spokenMs: number; windowMs: number; fittedMs: number | null } | null;
+  timingChecks: TimingCheck[];
   onChange: (id: string, text: string) => void;
   onSave: () => void;
   onRegenerate: (id: string) => void;
+  onCheckTiming: (id: string, text: string) => void;
 };
 
 export type DubSettingsProps = {

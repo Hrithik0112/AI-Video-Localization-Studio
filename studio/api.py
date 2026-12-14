@@ -82,6 +82,10 @@ class Generate(Revision):
     segment_id: str | None = None
 
 
+class TimingCheck(SegmentEdit, Revision):
+    pass
+
+
 class LipSync(Revision):
     provider: Literal["mock", "local", "sync"]
     consent: bool = False
@@ -124,7 +128,7 @@ def latest_artifacts(db: sqlite3.Connection, project: sqlite3.Row) -> list[dict]
     rows = db.execute(
         """SELECT j.id, j.kind, j.revision, j.language, j.voice, j.dub_id
            FROM jobs j
-           WHERE j.project_id = ? AND j.status = 'completed' AND j.kind != 'prepare'
+           WHERE j.project_id = ? AND j.status = 'completed' AND j.kind NOT IN ('prepare', 'timing')
              AND j.rowid = (SELECT MAX(other.rowid) FROM jobs other
                             WHERE other.project_id = j.project_id AND other.kind = j.kind
                               AND other.status = 'completed')
@@ -217,16 +221,27 @@ def project_detail(project_id: str) -> dict:
         project = project_row(db, project_id)
         job = db.execute(
             """SELECT * FROM jobs WHERE project_id = ?
+                 AND (kind != 'timing' OR status IN ('queued', 'running'))
                ORDER BY (status IN ('queued', 'running')) DESC, rowid DESC LIMIT 1""",
             (project_id,),
         ).fetchone()
         segments = db.execute(
             "SELECT * FROM segments WHERE project_id = ? ORDER BY start_ms", (project_id,)
         ).fetchall()
+        timing_checks = db.execute(
+            """SELECT timing_segment_id, timing_text, status, error,
+                      timing_spoken_ms, timing_window_ms, timing_fitted_ms
+               FROM jobs WHERE rowid IN (
+                   SELECT MAX(rowid) FROM jobs WHERE project_id = ? AND revision = ? AND kind = 'timing'
+                   GROUP BY timing_segment_id
+               )""",
+            (project_id, project["revision"]),
+        ).fetchall()
         return dict(project) | {
             "job": dict(job) if job else None,
             "segments": [dict(segment) for segment in segments],
             "artifacts": latest_artifacts(db, project),
+            "timing_checks": [dict(check) for check in timing_checks],
         }
 
 
@@ -352,6 +367,20 @@ def generate(project_id: str, data: Generate) -> dict:
         return {"job_id": enqueue(db, project, "dub", regenerate_segment_id=data.segment_id)}
 
 
+@app.post("/projects/{project_id}/segments/{segment_id}/check-timing", status_code=202)
+def check_timing(project_id: str, segment_id: str, data: TimingCheck) -> dict:
+    with database(write=True) as db:
+        project = project_row(db, project_id)
+        assert_editable(db, project, data.revision)
+        if not db.execute(
+            "SELECT 1 FROM segments WHERE project_id = ? AND id = ?", (project_id, segment_id)
+        ).fetchone():
+            raise HTTPException(404, "The selected segment is not part of this transcript.")
+        return {"job_id": enqueue(
+            db, project, "timing", timing_segment_id=segment_id, timing_text=data.translated_text
+        )}
+
+
 @app.post("/projects/{project_id}/lipsync", status_code=202)
 def lipsync(project_id: str, data: LipSync) -> dict:
     if data.provider == "local" and not local_available():
@@ -424,7 +453,7 @@ def export_media(
             if job_id is None:
                 raise HTTPException(404, "Generate an output for the current transcript first.")
         job = job_row(db, job_id)
-        if job["project_id"] != project_id or job["status"] != "completed" or job["kind"] == "prepare":
+        if job["project_id"] != project_id or job["status"] != "completed" or job["kind"] in {"prepare", "timing"}:
             raise HTTPException(404, "Output not found.")
         if format == "srt" or job["kind"] == "mock":
             directory = job_directory(job["dub_id"] or job_id)

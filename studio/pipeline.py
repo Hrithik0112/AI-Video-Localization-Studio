@@ -91,6 +91,68 @@ def translate(timings: list[SourceSegment], language: str) -> list[Segment]:
     ]
 
 
+def speech_synthesizer(
+    language_code: str,
+    voice: str,
+    raw_path: Path,
+    cache_dir: Path | None,
+    on_synthesis: Callable[[int], None] | None = None,
+) -> Callable[[str, int, bool], Path]:
+    tts = None
+    cache_version = version("kokoro") if cache_dir is not None else None
+    if cache_dir is not None:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+
+    def speech(text: str, number: int, regenerate: bool = False) -> Path:
+        nonlocal tts
+        speech_path = raw_path
+        if cache_dir is not None:
+            settings = (KOKORO_MODEL, cache_version, language_code, voice, SPEECH_RATE, text)
+            key = hashlib.sha256(json.dumps(settings).encode()).hexdigest()
+            speech_path = cache_dir / f"{key}.wav"
+            if speech_path.is_file() and not regenerate:
+                print(f"Reusing speech for segment {number}", file=sys.stderr)
+                return speech_path
+        if on_synthesis:
+            on_synthesis(number)
+        if tts is None:
+            tts = kokoro_pipeline(language_code, voice)
+        synthesize_segment(tts, voice, text, number, raw_path)
+        if speech_path != raw_path:
+            raw_path.replace(speech_path)
+        return speech_path
+
+    return speech
+
+
+def neighbor_bounds(transcript: Transcript, index: int) -> tuple[int, int]:
+    segments = transcript.segments
+    start = segments[index - 1].end_ms if index else 0
+    end = segments[index + 1].start_ms if index + 1 < len(segments) else transcript.duration_ms
+    return start, end
+
+
+def check_segment_timing(
+    transcript: Transcript, voice: str, index: int, text: str, cache_dir: Path
+) -> tuple[int, int, int]:
+    _, language_code, _ = LANGUAGES[transcript.language]
+    segment = transcript.segments[index]
+    slot_ms = segment.end_ms - segment.start_ms
+    available_start, available_end = neighbor_bounds(transcript, index)
+    with tempfile.TemporaryDirectory(prefix=".studio-timing-", dir=cache_dir.parent) as directory:
+        temporary = Path(directory)
+        speech = speech_synthesizer(language_code, voice, temporary / "raw.wav", cache_dir)
+        source = speech(text, index + 1, False)
+        with wave.open(str(source), "rb") as audio:
+            frames = audio.getnframes()
+        fitted = fit_speech(source, temporary / "fitted.wav", frames, slot_ms * SAMPLES_PER_MS)
+        with wave.open(str(fitted), "rb") as audio:
+            fitted_frames = audio.getnframes()
+    spoken_ms = (frames + SAMPLES_PER_MS - 1) // SAMPLES_PER_MS
+    fitted_ms = (fitted_frames + SAMPLES_PER_MS - 1) // SAMPLES_PER_MS
+    return spoken_ms, available_end - available_start, fitted_ms
+
+
 def render(
     transcript: Transcript,
     output: Path,
@@ -115,10 +177,9 @@ def render(
     if duration_ms != transcript.duration_ms:
         raise StudioError("The source video's duration changed. Prepare a new transcript.")
 
-    tts = None
-    cache_version = version("kokoro") if cache_dir is not None else None
-    if cache_dir is not None:
-        cache_dir.mkdir(parents=True, exist_ok=True)
+    def report_synthesis(number: int) -> None:
+        if report:
+            report("synthesizing", 5 + (number - 1) * 80 // len(transcript.segments))
 
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".studio-render-", dir=output.parent) as directory:
@@ -128,25 +189,11 @@ def render(
         timeline = np.zeros(duration_ms * SAMPLES_PER_MS, dtype="<i2")
         aligned = []
         previous_end = 0
-        raw_path = temporary / "raw.wav"
+        speech = speech_synthesizer(language_code, voice, temporary / "raw.wav", cache_dir, report_synthesis)
         fitted_path = temporary / "fitted.wav"
         for number, segment in enumerate(transcript.segments, start=1):
             progress = (number - 1) * 80 // len(transcript.segments)
-            speech_path = raw_path
-            if cache_dir is not None:
-                settings = (KOKORO_MODEL, cache_version, language_code, voice, SPEECH_RATE, segment.translated_text)
-                key = hashlib.sha256(json.dumps(settings).encode()).hexdigest()
-                speech_path = cache_dir / f"{key}.wav"
-            if cache_dir is None or not speech_path.is_file() or number == regenerate_segment:
-                if report:
-                    report("synthesizing", 5 + progress)
-                if tts is None:
-                    tts = kokoro_pipeline(language_code, voice)
-                synthesize_segment(tts, voice, segment.translated_text, number, raw_path)
-                if cache_dir is not None:
-                    raw_path.replace(speech_path)
-            else:
-                print(f"Reusing speech for segment {number}", file=sys.stderr)
+            speech_path = speech(segment.translated_text, number, number == regenerate_segment)
 
             with wave.open(str(speech_path), "rb") as audio:
                 frames = audio.getnframes()
@@ -159,10 +206,10 @@ def render(
                 sample_count = audio.getnframes()
                 samples = np.frombuffer(audio.readframes(sample_count), dtype="<i2")
             speech_ms = (sample_count + SAMPLES_PER_MS - 1) // SAMPLES_PER_MS
-            next_start = transcript.segments[number].start_ms if number < len(transcript.segments) else duration_ms
+            previous_source_end, next_start = neighbor_bounds(transcript, number - 1)
             if speech_ms > window_ms:
                 # Reserve neighboring source speech and any silence already needed by an earlier line.
-                available_start = max(previous_end, transcript.segments[number - 2].end_ms if number > 1 else 0)
+                available_start = max(previous_end, previous_source_end)
                 start_ms = max(available_start, segment.end_ms - speech_ms)
                 if start_ms + speech_ms > next_start:
                     raise SegmentTimingError(number, frames, speech_ms, next_start - available_start)

@@ -57,6 +57,8 @@ npm --prefix web run dev
 
 Open the [landing page](http://127.0.0.1:3000) and choose **Open studio**, or go directly to the [studio](http://127.0.0.1:3000/studio). Choose a language and voice, upload an English MP4 up to 15 seconds and 100 MB, review the translation, and generate the dub. Compare both versions in the browser and download the current MP4 and SRT.
 
+Use **Check timing** on a transcript row to measure its current text with the selected voice before generating the dub. The check shows whether the line fits its slot, needs adjacent silence, or needs to be shorter. The full render allocates shared gaps across neighboring lines.
+
 Use **Regenerate segment** to save that row's edit and rebuild the dub. The worker reuses cached speech for unchanged translations in the same voice. A line that exceeds its time slot can use adjacent transcript gaps without overlapping its neighbors. If it still runs long at maximum speed, the affected row shows how much shorter the speech needs to be. The first render of an older project fills any missing speech cache.
 
 Use **New project** in the project sidebar to start another upload. Collapse the sidebar to give the previews and transcript more room. The pencil and trash icons beside the project title rename or delete the selected project. Delete is available after any active job finishes. Use **Studio guide** in the header for a walkthrough.

@@ -12,6 +12,7 @@ const stages: Record<string, string> = {
   awaiting_review: "Ready for review",
   synthesizing: "Generating speech",
   aligning: "Aligning speech",
+  checking_timing: "Checking line timing",
   dubbing: "Rendering dubbed video",
   lipsyncing: "Processing lip-sync",
   wav2lip_preparing: "Preparing media for Wav2Lip",

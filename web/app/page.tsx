@@ -1,9 +1,9 @@
 import { ArrowDown, ArrowRight, AudioLines, Captions, Clock3, Download, FileVideo, Laptop, Upload } from "lucide-react";
 import { Patch } from "@lucasmarkes/hairline/react";
-import Image from "next/image";
 import Link from "next/link";
 import styles from "./landing.module.css";
 import { RecorderPreview } from "./recorder-preview";
+import { TimingDemo } from "./timing-demo";
 
 const setupURL = "https://github.com/Hrithik0112/AI-Video-Localization-Studio#readme";
 const steps = [
@@ -35,7 +35,7 @@ export default function Page() {
           </Link>
           <nav aria-label="Main navigation" className={styles.nav}>
             <a href="#workflow">How it works</a>
-            <a href="#architecture">Architecture</a>
+            <a href="#timing">Timing demo</a>
             <a href={setupURL}>Setup</a>
           </nav>
           <Link className={styles.headerAction} href="/studio">
@@ -87,30 +87,13 @@ export default function Page() {
           </div>
         </section>
 
-        <section id="architecture" className={styles.architecture} aria-labelledby="architecture-title">
-          <div className={styles.container}>
-            <div className={styles.architectureHeading}>
-              <div>
-                <h2 id="architecture-title">Project architecture</h2>
-                <p>Next.js talks to FastAPI. A Python worker processes jobs from SQLite and writes the media to local storage.</p>
-              </div>
-              <a className={styles.setupLink} href={setupURL}>Read the setup guide <ArrowRight size={16} aria-hidden="true" /></a>
+        <section id="timing" className={styles.timing} aria-labelledby="timing-title">
+          <div className={`${styles.container} ${styles.timingGrid}`}>
+            <div className={styles.timingCopy}>
+              <h2 id="timing-title">Make the words fit.</h2>
+              <p>When a dub runs long, the studio can use the silence before the next line. Drag the slider to see when a Spanish translation fits.</p>
             </div>
-            <figure className={styles.diagram}>
-              <div className={styles.diagramScroll} tabIndex={0} role="group" aria-label="Scrollable architecture diagram">
-                <Image
-                  src="/architecture.svg"
-                  alt="Next.js connects to FastAPI. FastAPI and the Python worker share SQLite and local media. The worker runs local dubbing and optional Wav2Lip or Sync Labs."
-                  width={1120}
-                  height={287}
-                  unoptimized
-                />
-              </div>
-              <figcaption>
-                <span className={styles.diagramHint}>Scroll for the full diagram.</span>
-                Local Wav2Lip uses the same dubbed audio as Sync Labs. The hosted option sends media only after you approve the upload.
-              </figcaption>
-            </figure>
+            <TimingDemo />
           </div>
         </section>
       </main>

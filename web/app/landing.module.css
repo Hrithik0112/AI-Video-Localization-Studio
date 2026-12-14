@@ -36,7 +36,7 @@
 }
 .brandIcon { background: var(--orange); color: #272019; }
 .nav { display: flex; gap: clamp(14px, 2.1vw, 30px); align-items: center; color: #d0d0c0; font-size: 13px; font-weight: 600; }
-.nav a:hover, .setupLink:hover { text-decoration: underline; text-underline-offset: 4px; }
+.nav a:hover { text-decoration: underline; text-underline-offset: 4px; }
 .headerAction {
   display: inline-flex;
   align-items: center;
@@ -218,7 +218,7 @@
 .stepNumber { margin-top: 4px; color: var(--muted); font: 650 12px/1.4 var(--mono); }
 .stepIcon { margin-top: 2px; color: #423a2e; }
 .steps h3 { margin: 0 0 4px; font-size: 18px; letter-spacing: -.022em; font-weight: 720; }
-.steps p, .architectureHeading p { margin: 0; font-size: 15px; line-height: 1.57; color: var(--muted); }
+.steps p, .timingCopy p { margin: 0; font-size: 15px; line-height: 1.57; color: var(--muted); }
 .patchPanel {
   --hairline-plate: var(--dark);
   --hairline-hi: var(--orange);
@@ -235,26 +235,56 @@
 }
 .patchFigure { width: 100%; }
 
-.architecture { padding-block: clamp(54px, 7vw, 96px); }
-.architectureHeading { display: flex; align-items: end; gap: 16px; justify-content: space-between; }
-.architectureHeading p { margin-top: 8px; max-width: 61ch; }
-.setupLink { display: inline-flex; align-items: center; gap: 6px; color: #344837; font-weight: 680; white-space: nowrap; }
-.diagram { margin: 24px 0 0; overflow: hidden; border-radius: 8px; background: #fdfcf6; border: 1px solid var(--border); }
-.diagramScroll { overflow-x: auto; padding: 19px 24px; }
-.diagramScroll:focus-visible { outline-offset: -4px; }
-.diagram img { display: block; margin-inline: auto; width: 100%; height: auto; min-width: 760px; max-width: 1120px; }
-.diagram figcaption { padding: 12px 20px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }
-.diagramHint { display: none; }
+.timing { padding-block: clamp(54px, 7vw, 96px); }
+.timingGrid {
+  display: grid;
+  grid-template-columns: minmax(0, .68fr) minmax(0, 1.32fr);
+  align-items: center;
+  gap: clamp(24px, 6vw, 90px);
+}
+.timingCopy h2 { max-width: 11ch; }
+.timingCopy p { margin-top: 16px; max-width: 36ch; }
+.timingDemo {
+  min-width: 0;
+  padding: clamp(16px, 3vw, 32px);
+  border: 1px solid #68695c;
+  border-radius: 9px;
+  background: var(--dark);
+  color: var(--light);
+}
+.timingDemo h3 { display: flex; align-items: center; gap: 9px; margin: 0; font-size: 16px; font-weight: 700; }
+.timingDemo h3 svg, .timingResult svg { flex: none; color: var(--orange); }
+.timingFacts { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 14px 0 22px; font-size: 12px; color: #d5d6c5; }
+.timingFacts div { display: flex; align-items: baseline; gap: 6px; }
+.timingFacts dd { margin: 0; font-family: var(--mono); }
+.timeline { border-block: 1px solid #68695c; padding: 10px 0 12px; }
+.ruler { display: flex; justify-content: space-between; gap: 2px; color: #d5d6c5; font: 10px/1.4 var(--mono); }
+.sourceTrack { display: flex; margin-top: 8px; }
+.sourceLine, .nextLine { display: flex; align-items: center; min-height: 30px; padding-inline: 6px; font-size: 11px; }
+.sourceLine { background: #414337; }
+.sourceGap { background: repeating-linear-gradient(135deg, #68695c 0 1px, transparent 1px 4px); }
+.nextLine { flex: 1; background: #393b32; white-space: nowrap; }
+.dubTrack { position: relative; height: 17px; }
+.dubLine, .dubOverflow { position: absolute; top: 8px; height: 3px; }
+.dubLine { left: 0; background: var(--orange); }
+.dubOverflow { border-top: 3px dashed var(--orange); }
+.nextLineMarker { position: absolute; top: 0; bottom: 0; border-left: 1px solid #9c9c8e; }
+.timingControl { margin-top: 16px; }
+.timingControl div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 13px; }
+.timingControl span { font-family: var(--mono); }
+.timingControl input { display: block; width: 100%; height: 44px; margin: 0; accent-color: var(--orange); cursor: pointer; }
+.timingResult { display: flex; align-items: start; gap: 8px; margin: 0; font-size: 13px; line-height: 1.45; }
 .footer { background: #1c1e1a; color: var(--light); }
 .footerInner { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 20px; }
 .footerInner .brand svg { flex: none; color: var(--orange); }
-.landing :is(a, button):focus-visible { outline: 2px solid #d26f49; outline-offset: 3px; }
+.landing :is(a, button, input):focus-visible { outline: 2px solid #d26f49; outline-offset: 3px; }
 
 @media (prefers-reduced-motion: no-preference) {
   .heroCopy { animation: hero-enter 540ms cubic-bezier(.2, .65, .3, 1) both; }
   .hero > .preview { animation: hero-enter 620ms 80ms cubic-bezier(.2, .65, .3, 1) both; }
   .primary { transition: background-color 150ms ease, transform 150ms ease; }
   .primary:active { transform: translateY(2px); }
+  .dubLine, .dubOverflow { transition: width 180ms ease-out; }
 }
 
 @keyframes hero-enter {
@@ -274,10 +304,6 @@
   .workflowGrid { gap: 32px; }
 }
 
-@media (max-width: 850px) {
-  .diagramHint { display: block; margin-bottom: 4px; color: #344837; font-weight: 650; }
-}
-
 @media (max-width: 720px) {
   .container, .headerInner, .hero { width: min(100% - 32px, 560px); }
   .headerInner { min-height: 0; gap: 10px; flex-wrap: wrap; padding-block: 11px; }
@@ -295,10 +321,10 @@
   .preview { padding-inline: 8px; }
   .deckHeader { min-height: 36px; }
   .deckFooter { padding-block: 8px 10px; }
-  .workflow, .architecture { padding-block: 44px 51px; }
+  .workflow, .timing { padding-block: 44px 51px; }
   .workflowGrid { grid-template-columns: minmax(0, 1fr); gap: 23px; }
   .steps { margin-top: 19px; }
   .steps li { padding-block: 16px; }
-  .architectureHeading { display: grid; }
-  .diagramScroll { padding: 13px; }
+  .timingGrid { grid-template-columns: minmax(0, 1fr); }
+  .timingCopy h2 { max-width: none; }
 }

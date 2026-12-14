@@ -12,7 +12,7 @@ from studio.lipsync import run_sync
 from studio.local_lipsync import run_local
 from studio.media import SegmentTimingError, extract_speech, inspect_source, media_command
 from studio.models import Segment, SourceSegment, StudioError, Transcript
-from studio.pipeline import render, transcribe, translate
+from studio.pipeline import check_segment_timing, render, transcribe, translate
 from studio.store import claim_job, data_root, database, initialize, job_directory, project_directory, report
 
 SOURCE_SEGMENTS = TypeAdapter(list[SourceSegment])
@@ -60,9 +60,10 @@ def run_job(job: sqlite3.Row) -> None:
         duration_ms = db.execute("SELECT duration_ms FROM projects WHERE id = ?", (project_id,)).fetchone()[0]
 
     segments = None
+    timing = None
     if job["kind"] == "prepare":
         segments = prepare(job, source, duration_ms)
-    elif job["kind"] == "dub":
+    elif job["kind"] in {"dub", "timing"}:
         target = job_directory(job["id"])
         if not target.is_dir():
             with database() as db:
@@ -75,20 +76,28 @@ def run_job(job: sqlite3.Row) -> None:
                 language=job["language"],
                 segments=[Segment.model_validate(dict(row)) for row in rows],
             )
-            report(job["id"], "synthesizing", 5)
-            render(
-                transcript,
-                target,
-                job["voice"],
-                report=lambda stage, progress: report(job["id"], stage, progress),
-                keep_audio=True,
-                cache_dir=source.parent / "segment-audio",
-                regenerate_segment=next(
-                    (number for number, row in enumerate(rows, start=1)
-                     if row["id"] == job["regenerate_segment_id"]),
-                    None,
-                ),
-            )
+            cache_dir = source.parent / "segment-audio"
+            if job["kind"] == "timing":
+                index = next((index for index, row in enumerate(rows) if row["id"] == job["timing_segment_id"]), None)
+                if index is None:
+                    raise StudioError("The selected line is no longer in the transcript.")
+                report(job["id"], "checking_timing", 5)
+                timing = check_segment_timing(transcript, job["voice"], index, job["timing_text"], cache_dir)
+            else:
+                report(job["id"], "synthesizing", 5)
+                render(
+                    transcript,
+                    target,
+                    job["voice"],
+                    report=lambda stage, progress: report(job["id"], stage, progress),
+                    keep_audio=True,
+                    cache_dir=cache_dir,
+                    regenerate_segment=next(
+                        (number for number, row in enumerate(rows, start=1)
+                         if row["id"] == job["regenerate_segment_id"]),
+                        None,
+                    ),
+                )
     elif job["kind"] == "sync":
         run_sync(job, duration_ms)
     elif job["kind"] == "local":
@@ -112,6 +121,12 @@ def run_job(job: sqlite3.Row) -> None:
                 ],
             )
         stage = "awaiting_review" if job["kind"] == "prepare" else "completed"
+        if timing is not None:
+            db.execute(
+                """UPDATE jobs SET timing_spoken_ms = ?, timing_window_ms = ?, timing_fitted_ms = ?
+                   WHERE id = ?""",
+                (*timing, job["id"]),
+            )
         db.execute(
             """UPDATE jobs SET stage = ?, status = 'completed', progress = 100,
                updated_at = CURRENT_TIMESTAMP WHERE id = ?""",

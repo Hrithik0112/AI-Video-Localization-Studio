@@ -1,10 +1,25 @@
-import { Captions, RotateCw } from "lucide-react";
+import { Captions, RotateCw, Timer } from "lucide-react";
 import { Button } from "../button";
 import { languageNames, timecode } from "./display";
-import type { TranscriptEditorProps } from "./types";
+import type { TimingCheck, TranscriptEditorProps } from "./types";
+
+function timingMessage(check: TimingCheck, slotMs: number) {
+  if (check.status === "queued") return "Timing check queued.";
+  if (check.status === "running") return "Measuring speech with the selected voice…";
+  if (check.status === "failed") return check.error ?? "Could not check timing. Try again.";
+  const fitted = check.timing_fitted_ms;
+  const available = check.timing_window_ms;
+  if (fitted === null || available === null) return "Timing result unavailable. Try again.";
+  const duration = `Speech takes ${(fitted / 1000).toFixed(3)}s.`;
+  if (fitted <= slotMs) return `Fits in the original slot. ${duration}`;
+  if (fitted <= available) {
+    return `Fits if ${((fitted - slotMs) / 1000).toFixed(3)}s of adjacent silence is available. ${duration}`;
+  }
+  return `Shorten the spoken line by at least ${((fitted - available) / 1000).toFixed(3)}s. ${duration} ${(available / 1000).toFixed(3)}s is available including adjacent silence.`;
+}
 
 export function TranscriptEditor({
-  segments, language, draft, dirty, active, busy, timing, onChange, onSave, onRegenerate,
+  segments, language, draft, dirty, active, busy, timing, timingChecks, onChange, onSave, onRegenerate, onCheckTiming,
 }: TranscriptEditorProps) {
   return (
     <section className="transcript">
@@ -27,16 +42,24 @@ export function TranscriptEditor({
             </thead>
             <tbody>
               {segments.map((segment, index) => {
-                const warning = timing?.number === index + 1 ? timing : null;
+                const text = draft[segment.id] ?? segment.translated_text;
+                const normalized = text.trim().replace(/\s+/g, " ");
+                const warning = timing?.number === index + 1 && normalized === segment.translated_text ? timing : null;
+                const check = timingChecks.find((result) =>
+                  result.timing_segment_id === segment.id && result.timing_text === normalized);
+                const tooLong = check?.status === "completed" && check.timing_fitted_ms !== null &&
+                  check.timing_window_ms !== null && check.timing_fitted_ms > check.timing_window_ms;
                 const warningId = `timing-${segment.id}`;
+                const checkId = `timing-check-${segment.id}`;
+                const descriptions = [warning && warningId, check && checkId].filter(Boolean).join(" ");
                 return <tr key={segment.id}>
                   <td className="time-cell">{timecode(segment.start_ms)}–{timecode(segment.end_ms)}</td>
                   <td>{segment.source_text}</td>
                   <td>
                     <textarea aria-label={`Translation for segment ${index + 1}`}
-                      aria-invalid={!!warning}
-                      aria-describedby={warning ? warningId : undefined}
-                      value={draft[segment.id] ?? segment.translated_text}
+                      aria-invalid={!!warning || tooLong}
+                      aria-describedby={descriptions || undefined}
+                      value={text}
                       disabled={busy || active} rows={3} maxLength={1500}
                       onChange={(event) => onChange(segment.id, event.target.value)} />
                     {warning && (
@@ -50,10 +73,19 @@ export function TranscriptEditor({
                         </>}
                       </p>
                     )}
-                    <Button variant="subtle" className="segment-regenerate" disabled={active || busy}
-                      aria-label={`Regenerate segment ${index + 1}`} onClick={() => onRegenerate(segment.id)}>
-                      <RotateCw size={13} /> Regenerate segment
-                    </Button>
+                    <p id={checkId} role="status" className={tooLong || check?.status === "failed" ? "segment-timing" : "segment-check-result"}>
+                      {check && timingMessage(check, segment.end_ms - segment.start_ms)}
+                    </p>
+                    <div className="segment-actions">
+                      <Button variant="subtle" className="segment-regenerate" disabled={active || busy || !normalized}
+                        aria-label={`Check timing for segment ${index + 1}`} onClick={() => onCheckTiming(segment.id, normalized)}>
+                        <Timer size={14} /> Check timing
+                      </Button>
+                      <Button variant="subtle" className="segment-regenerate" disabled={active || busy}
+                        aria-label={`Regenerate segment ${index + 1}`} onClick={() => onRegenerate(segment.id)}>
+                        <RotateCw size={13} /> Regenerate segment
+                      </Button>
+                    </div>
                   </td>
                 </tr>;
               })}

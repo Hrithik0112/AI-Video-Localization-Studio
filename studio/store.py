@@ -8,7 +8,7 @@ from uuid import uuid4
 JOB_SCHEMA = """
     id TEXT PRIMARY KEY,
     project_id TEXT NOT NULL REFERENCES projects(id),
-    kind TEXT NOT NULL CHECK (kind IN ('prepare', 'dub', 'mock', 'local', 'sync')),
+    kind TEXT NOT NULL CHECK (kind IN ('prepare', 'dub', 'mock', 'local', 'sync', 'timing')),
     revision INTEGER NOT NULL,
     language TEXT NOT NULL,
     voice TEXT NOT NULL,
@@ -26,7 +26,9 @@ JOB_SCHEMA = """
     timing_segment_number INTEGER,
     timing_spoken_ms INTEGER,
     timing_window_ms INTEGER,
-    timing_fitted_ms INTEGER
+    timing_fitted_ms INTEGER,
+    timing_segment_id TEXT,
+    timing_text TEXT
 """
 
 
@@ -76,18 +78,14 @@ def initialize() -> None:
         db.execute("BEGIN IMMEDIATE")
         db.execute(f"CREATE TABLE IF NOT EXISTS jobs ({JOB_SCHEMA.format(table='jobs')})")
         columns = {column["name"] for column in db.execute("PRAGMA table_info(jobs)")}
-        if "regenerate_segment_id" not in columns:
+        if "timing_text" not in columns:
             # Rebuild the CHECK constraint while preserving IDs, references, and queue order.
-            db.execute(f"CREATE TABLE jobs_v3 ({JOB_SCHEMA.format(table='jobs_v3')})")
-            retained = (
-                "rowid, id, project_id, kind, revision, language, voice, dub_id, status, stage, "
-                "progress, error, submission_started, provider_job_id, provider_terminal, created_at, updated_at"
-            )
-            db.execute(f"INSERT INTO jobs_v3 ({retained}) SELECT {retained} FROM jobs")
+            db.execute(f"CREATE TABLE jobs_next ({JOB_SCHEMA.format(table='jobs_next')})")
+            new_columns = [column["name"] for column in db.execute("PRAGMA table_info(jobs_next)")]
+            retained = ", ".join(["rowid", *(name for name in new_columns if name in columns)])
+            db.execute(f"INSERT INTO jobs_next ({retained}) SELECT {retained} FROM jobs")
             db.execute("DROP TABLE jobs")
-            db.execute("ALTER TABLE jobs_v3 RENAME TO jobs")
-        elif "timing_fitted_ms" not in columns:
-            db.execute("ALTER TABLE jobs ADD COLUMN timing_fitted_ms INTEGER")
+            db.execute("ALTER TABLE jobs_next RENAME TO jobs")
         db.execute("CREATE INDEX IF NOT EXISTS jobs_by_project ON jobs(project_id)")
         db.execute("""
             CREATE UNIQUE INDEX IF NOT EXISTS one_active_job_per_project ON jobs(project_id)
@@ -110,13 +108,16 @@ def enqueue(
     dub_id: str | None = None,
     *,
     regenerate_segment_id: str | None = None,
+    timing_segment_id: str | None = None,
+    timing_text: str | None = None,
 ) -> str:
     job_id = uuid4().hex
     db.execute(
-        """INSERT INTO jobs (id, project_id, kind, revision, language, voice, dub_id, regenerate_segment_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        """INSERT INTO jobs (id, project_id, kind, revision, language, voice, dub_id, regenerate_segment_id,
+                            timing_segment_id, timing_text)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (job_id, project["id"], kind, project["revision"], project["language"], project["voice"],
-         dub_id, regenerate_segment_id),
+         dub_id, regenerate_segment_id, timing_segment_id, timing_text),
     )
     return job_id
 

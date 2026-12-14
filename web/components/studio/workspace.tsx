@@ -95,6 +95,14 @@ export function Workspace({ studio, preferences, onPreferencesChange }: Workspac
     });
   }
 
+  function checkTiming(segmentId: string, text: string) {
+    if (!project) return;
+    void run(async () => {
+      await studioApi.checkTiming(project, segmentId, text);
+      await refreshProject();
+    });
+  }
+
   function sync(consent: boolean) {
     if (!project) return;
     void run(async () => {
@@ -141,8 +149,8 @@ export function Workspace({ studio, preferences, onPreferencesChange }: Workspac
         <VideoComparison project={project} artifact={artifact} language={language} uploading={busy} stale={stale}
           onUpload={upload} onArtifactChange={setOutputId} />
         <TranscriptEditor segments={project?.segments ?? []} language={language} draft={transcript.draft}
-          dirty={transcript.dirty} active={active} busy={busy} timing={timing}
-          onChange={transcript.change} onSave={saveTranscript} onRegenerate={generate} />
+          dirty={transcript.dirty} active={active} busy={busy} timing={timing} timingChecks={project?.timing_checks ?? []}
+          onChange={transcript.change} onSave={saveTranscript} onRegenerate={generate} onCheckTiming={checkTiming} />
       </main>
 
       <aside className="settings" aria-label="Localization settings">

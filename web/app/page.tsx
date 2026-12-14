@@ -1,4 +1,5 @@
-import { ArrowRight, AudioLines, Captions, Download, Laptop, Upload } from "lucide-react";
+import { ArrowDown, ArrowRight, AudioLines, Captions, Clock3, Download, FileVideo, Laptop, Upload } from "lucide-react";
+import { Patch } from "@lucasmarkes/hairline/react";
 import Image from "next/image";
 import Link from "next/link";
 import styles from "./landing.module.css";
@@ -43,37 +44,46 @@ export default function Page() {
         </div>
       </header>
 
-      <main>
+      <main id="main-content">
         <div className={styles.heroSurface}>
           <section className={styles.hero} aria-labelledby="landing-title">
             <div className={styles.heroCopy}>
-              <h1 id="landing-title">Your video.<br /><em>In their language.</em></h1>
-              <p>Turn short English videos into Hindi or Spanish dubs. Review every line, compare both versions, and export the video with subtitles.</p>
+              <h1 id="landing-title"><span>Dub videos in</span> Hindi or Spanish.</h1>
+              <p>Turn a short English clip into a dub on your Mac. Edit the translation, compare the two versions, and export the video with subtitles.</p>
               <div className={styles.actions}>
                 <Link className={styles.primary} href="/studio">Open studio <ArrowRight size={18} aria-hidden="true" /></Link>
+                <a className={styles.workflowLink} href="#workflow">See how it works <ArrowDown size={16} aria-hidden="true" /></a>
               </div>
-              <ul className={styles.formats} aria-label="Studio requirements and formats">
-                <li><Laptop size={15} aria-hidden="true" /> Runs locally on Mac</li>
-                <li>Up to 15 seconds</li>
-                <li>MP4 and SRT</li>
-              </ul>
             </div>
             <RecorderPreview />
+            <ul className={styles.formats} aria-label="Studio requirements and formats">
+              <li><Laptop size={17} aria-hidden="true" /> Apple Silicon Mac</li>
+              <li><Clock3 size={17} aria-hidden="true" /> Clips up to 15 seconds</li>
+              <li><FileVideo size={17} aria-hidden="true" /> MP4 and SRT exports</li>
+            </ul>
           </section>
         </div>
 
         <section id="workflow" className={styles.workflow} aria-labelledby="workflow-title">
-          <div className={styles.container}>
-            <h2 id="workflow-title">How it works</h2>
-            <ol className={styles.steps}>
-              {steps.map(({ icon: Icon, title, description }) => (
-                <li key={title}>
-                  <span className={styles.stepIcon}><Icon size={21} aria-hidden="true" /></span>
-                  <h3>{title}</h3>
-                  <p>{description}</p>
-                </li>
-              ))}
-            </ol>
+          <div className={`${styles.container} ${styles.workflowGrid}`}>
+            <div>
+              <h2 id="workflow-title">How it works</h2>
+              <ol className={styles.steps} role="list">
+                {steps.map(({ icon: Icon, title, description }, index) => (
+                  <li key={title}>
+                    <span className={styles.stepNumber} aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
+                    <div>
+                      <h3>{title}</h3>
+                      <p>{description}</p>
+                    </div>
+                    <Icon size={21} className={styles.stepIcon} aria-hidden="true" />
+                  </li>
+                ))}
+              </ol>
+            </div>
+            <div className={styles.patchPanel} aria-hidden="true">
+              <Patch className={styles.patchFigure} theme="dark" intensity={0.62} />
+            </div>
           </div>
         </section>
 
@@ -104,6 +114,12 @@ export default function Page() {
           </div>
         </section>
       </main>
+      <footer className={styles.footer}>
+        <div className={`${styles.container} ${styles.footerInner}`}>
+          <span className={styles.brand}><AudioLines size={20} aria-hidden="true" /> Localization Studio</span>
+          <Link className={styles.headerAction} href="/studio">Open studio <ArrowRight size={16} aria-hidden="true" /></Link>
+        </div>
+      </footer>
     </div>
   );
 }

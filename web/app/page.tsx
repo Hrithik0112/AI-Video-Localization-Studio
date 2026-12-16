@@ -15,7 +15,7 @@ const steps = [
   {
     icon: Captions,
     title: "Review the translation",
-    description: "Choose Hindi or Spanish and a voice. Edit any line and regenerate only the speech you changed.",
+    description: "Choose a target language and voice. Edit any line and regenerate only the speech you changed.",
   },
   {
     icon: Download,
@@ -48,8 +48,8 @@ export default function Page() {
         <div className={styles.heroSurface}>
           <section className={styles.hero} aria-labelledby="landing-title">
             <div className={styles.heroCopy}>
-              <h1 id="landing-title"><span>Dub videos in</span> Hindi or Spanish.</h1>
-              <p>Turn a short English clip into a dub on your Mac. Edit the translation, compare the two versions, and export the video with subtitles.</p>
+              <h1 id="landing-title"><span>Dub English videos</span> on your Mac.</h1>
+              <p>Translate into Hindi or Spanish. Edit the translation, compare the two versions, and export the video with subtitles.</p>
               <div className={styles.actions}>
                 <Link className={styles.primary} href="/studio">Open studio <ArrowRight size={18} aria-hidden="true" /></Link>
                 <a className={styles.workflowLink} href="#workflow">See how it works <ArrowDown size={16} aria-hidden="true" /></a>

@@ -31,7 +31,7 @@ app = FastAPI(title="AI Video Localization Studio", lifespan=lifespan)
 
 
 class LanguageChange(BaseModel):
-    language: Literal["hi", "es"]
+    language: str
     voice: str | None = None
     revision: int = Field(ge=1)
 
@@ -117,8 +117,8 @@ def assert_editable(db: sqlite3.Connection, project: sqlite3.Row, revision: int)
 
 def voice_for(language: str, voice: str | None) -> str:
     if language not in LANGUAGES:
-        raise HTTPException(422, "Choose Hindi or Spanish.")
-    voices = LANGUAGES[language][2]
+        raise HTTPException(422, "Choose a supported target language.")
+    voices = LANGUAGES[language].voices
     if voice is not None and voice not in voices:
         raise HTTPException(422, "Choose a voice that supports the target language.")
     return voice or voices[0]
@@ -156,11 +156,10 @@ def health() -> dict[str, str]:
 
 @app.get("/options")
 def options() -> dict:
-    names = {"hi": "Hindi", "es": "Spanish"}
     return {
         "languages": [
-            {"id": code, "name": names[code], "voices": voices}
-            for code, (_, _, voices) in LANGUAGES.items()
+            {"id": code, "name": language.name, "voices": language.voices}
+            for code, language in LANGUAGES.items()
         ],
         "sync_enabled": bool(os.environ.get("SYNC_API_KEY")),
         "local_lipsync_enabled": local_available(),
@@ -279,6 +278,7 @@ def start_transcription(project_id: str, data: Revision) -> dict:
     with database(write=True) as db:
         project = project_row(db, project_id)
         assert_editable(db, project, data.revision)
+        voice_for(project["language"], project["voice"])
         if db.execute("SELECT 1 FROM segments WHERE project_id = ?", (project_id,)).fetchone():
             raise HTTPException(409, "This project already has a transcript.")
         return {"job_id": enqueue(db, project, "prepare")}
@@ -358,6 +358,7 @@ def generate(project_id: str, data: Generate) -> dict:
     with database(write=True) as db:
         project = project_row(db, project_id)
         assert_editable(db, project, data.revision)
+        voice_for(project["language"], project["voice"])
         if not db.execute("SELECT 1 FROM segments WHERE project_id = ?", (project_id,)).fetchone():
             raise HTTPException(409, "Prepare the translated transcript before generating a dub.")
         if data.segment_id is not None and not db.execute(
@@ -372,6 +373,7 @@ def check_timing(project_id: str, segment_id: str, data: TimingCheck) -> dict:
     with database(write=True) as db:
         project = project_row(db, project_id)
         assert_editable(db, project, data.revision)
+        voice_for(project["language"], project["voice"])
         if not db.execute(
             "SELECT 1 FROM segments WHERE project_id = ? AND id = ?", (project_id, segment_id)
         ).fetchone():
@@ -414,6 +416,8 @@ def retry(job_id: str) -> dict:
             raise HTTPException(409, "Only failed jobs can be retried.")
         project = project_row(db, job["project_id"])
         assert_editable(db, project, job["revision"])
+        if job["kind"] in {"prepare", "dub", "timing"}:
+            voice_for(job["language"], job["voice"])
         if job["timing_segment_number"] is not None:
             raise HTTPException(409, "Shorten the flagged translation and regenerate the segment.")
         if job["kind"] == "sync" and (

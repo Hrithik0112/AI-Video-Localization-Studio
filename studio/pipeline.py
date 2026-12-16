@@ -29,12 +29,7 @@ def localize(source: Path, language: str) -> Transcript:
         wav_path = Path(directory) / "source.wav"
         extract_speech(source, wav_path, duration_ms)
         timings = transcribe(wav_path, duration_ms)
-    return Transcript(
-        source_video=source,
-        duration_ms=duration_ms,
-        language=language,
-        segments=translate(timings, language),
-    )
+    return translate(timings, language, source, duration_ms)
 
 
 def transcribe(wav_path: Path, duration_ms: int) -> list[SourceSegment]:
@@ -62,33 +57,66 @@ def transcribe(wav_path: Path, duration_ms: int) -> list[SourceSegment]:
     return timings
 
 
-def translate(timings: list[SourceSegment], language: str) -> list[Segment]:
+def translation_sentences(text: str) -> list[str]:
+    # These spoken fillers can turn into literal, ungrammatical phrases in MarianMT.
+    cleaned = re.sub(r"\bjust (?:kind|sort) of\s+|\bjust (?=couldn['’]t\b)", "", text, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\bmake the adaptation from\b", "adapt from", cleaned, flags=re.IGNORECASE)
+    return re.split(r"(?<=[.!?])\s+(?=[A-Z])", cleaned.strip() or text)
+
+
+def translate(
+    timings: list[SourceSegment], language: str, source: Path, duration_ms: int, *,
+    voice: str | None = None, cache_dir: Path | None = None,
+) -> Transcript:
     print(f"Translating {len(timings)} segment(s) with MarianMT", file=sys.stderr)
+    target = LANGUAGES.get(language)
+    if target is None:
+        raise StudioError("Choose a supported target language.")
     try:
         import torch
         from transformers import MarianMTModel, MarianTokenizer
 
-        model_name, _, _ = LANGUAGES[language]
-        tokenizer = MarianTokenizer.from_pretrained(model_name)
-        model = MarianMTModel.from_pretrained(model_name).eval()
-        # Whisper can put several sentences in one segment. MarianMT works on sentences.
-        sentences = [re.split(r"(?<=[.!?])\s+(?=[A-Z])", segment.source_text) for segment in timings]
-        inputs = tokenizer(
-            [sentence for segment in sentences for sentence in segment],
-            padding=True,
-            return_tensors="pt",
-        )
-        with torch.inference_mode():
-            translated = model.generate(**inputs, max_new_tokens=160)
-        decoded = iter(tokenizer.batch_decode(translated, skip_special_tokens=True))
+        tokenizer = MarianTokenizer.from_pretrained(target.translation_model)
+        model = MarianMTModel.from_pretrained(target.translation_model).eval()
+
+        def decode(sentences: list[str], **generation: int | float) -> list[str]:
+            inputs = tokenizer(sentences, padding=True, return_tensors="pt")
+            with torch.inference_mode():
+                translated = model.generate(**inputs, max_new_tokens=160, **generation)
+            return tokenizer.batch_decode(translated, skip_special_tokens=True)
+
+        sentences = [translation_sentences(segment.source_text) for segment in timings]
+        decoded = iter(decode([sentence for segment in sentences for sentence in segment]))
         translations = [" ".join(islice(decoded, len(segment))) for segment in sentences]
     except Exception as error:
         raise StudioError(f"MarianMT translation failed: {error}") from error
 
-    return [
-        Segment(**segment.model_dump(), translated_text=text)
-        for segment, text in zip(timings, translations, strict=True)
-    ]
+    transcript = Transcript(
+        source_video=source, duration_ms=duration_ms, language=language,
+        segments=[
+            Segment(**segment.model_dump(), translated_text=text)
+            for segment, text in zip(timings, translations, strict=True)
+        ],
+    )
+
+    def alternatives(index: int) -> list[str]:
+        count = 4
+        try:
+            decoded = decode(sentences[index], num_beams=6, num_return_sequences=count, length_penalty=0.2)
+        except Exception as error:
+            raise StudioError(f"MarianMT could not generate shorter alternatives: {error}") from error
+        return [
+            " ".join(parts)
+            for parts in zip(*(decoded[offset::count] for offset in range(count)))
+            if all(part.strip() for part in parts)
+        ]
+
+    try:
+        fit_translations(transcript, voice or target.voices[0], cache_dir, alternatives)
+    except (StudioError, OSError) as error:
+        # The translated transcript is still useful if local synthesis is unavailable.
+        print(f"Could not check initial translation timing: {error}", file=sys.stderr)
+    return transcript
 
 
 def speech_synthesizer(
@@ -132,25 +160,77 @@ def neighbor_bounds(transcript: Transcript, index: int) -> tuple[int, int]:
     return start, end
 
 
+def fit_segment(source: Path, target: Path, segment: Segment) -> tuple[Path, int, int]:
+    with wave.open(str(source), "rb") as audio:
+        frames = audio.getnframes()
+    target.unlink(missing_ok=True)
+    fitted = fit_speech(source, target, frames, (segment.end_ms - segment.start_ms) * SAMPLES_PER_MS)
+    with wave.open(str(fitted), "rb") as audio:
+        fitted_frames = audio.getnframes()
+    return fitted, frames, (fitted_frames + SAMPLES_PER_MS - 1) // SAMPLES_PER_MS
+
+
+def segment_placement(transcript: Transcript, index: int, speech_ms: int, previous_end: int) -> tuple[int, int]:
+    segment = transcript.segments[index]
+    previous_source_end, next_start = neighbor_bounds(transcript, index)
+    # Reserve neighboring source speech and any silence already needed by an earlier line.
+    available_start = max(previous_end, previous_source_end)
+    start = segment.start_ms
+    if speech_ms > segment.end_ms - segment.start_ms:
+        start = max(available_start, segment.end_ms - speech_ms)
+    return start, next_start - available_start
+
+
+def fit_translations(
+    transcript: Transcript, voice: str, cache_dir: Path | None, alternatives: Callable[[int], list[str]],
+) -> None:
+    language_code = LANGUAGES[transcript.language].speech_code
+    previous_end = 0
+    with tempfile.TemporaryDirectory(
+        prefix=".studio-fit-translation-", dir=cache_dir.parent if cache_dir is not None else None,
+    ) as directory:
+        temporary = Path(directory)
+        speech = speech_synthesizer(language_code, voice, temporary / "raw.wav", cache_dir)
+        fitted_path = temporary / "fitted.wav"
+        for index, segment in enumerate(transcript.segments):
+            text = segment.translated_text
+            _, _, speech_ms = fit_segment(speech(text, index + 1), fitted_path, segment)
+            start, available_ms = segment_placement(transcript, index, speech_ms, previous_end)
+            if speech_ms <= available_ms:
+                previous_end = start + speech_ms
+                continue
+            for candidate in dict.fromkeys(alternatives(index)):
+                if candidate == text:
+                    continue
+                _, _, candidate_ms = fit_segment(speech(candidate, index + 1), fitted_path, segment)
+                if candidate_ms <= available_ms:
+                    start, _ = segment_placement(transcript, index, candidate_ms, previous_end)
+                    segment.translated_text = candidate
+                    previous_end = start + candidate_ms
+                    break
+            else:
+                previous_end = segment.end_ms
+
+
 def check_segment_timing(
     transcript: Transcript, voice: str, index: int, text: str, cache_dir: Path
 ) -> tuple[int, int, int]:
-    _, language_code, _ = LANGUAGES[transcript.language]
-    segment = transcript.segments[index]
-    slot_ms = segment.end_ms - segment.start_ms
-    available_start, available_end = neighbor_bounds(transcript, index)
+    language_code = LANGUAGES[transcript.language].speech_code
+    previous_end = 0
     with tempfile.TemporaryDirectory(prefix=".studio-timing-", dir=cache_dir.parent) as directory:
         temporary = Path(directory)
         speech = speech_synthesizer(language_code, voice, temporary / "raw.wav", cache_dir)
-        source = speech(text, index + 1, False)
-        with wave.open(str(source), "rb") as audio:
-            frames = audio.getnframes()
-        fitted = fit_speech(source, temporary / "fitted.wav", frames, slot_ms * SAMPLES_PER_MS)
-        with wave.open(str(fitted), "rb") as audio:
-            fitted_frames = audio.getnframes()
-    spoken_ms = (frames + SAMPLES_PER_MS - 1) // SAMPLES_PER_MS
-    fitted_ms = (fitted_frames + SAMPLES_PER_MS - 1) // SAMPLES_PER_MS
-    return spoken_ms, available_end - available_start, fitted_ms
+        fitted_path = temporary / "fitted.wav"
+        for position, segment in enumerate(transcript.segments[:index + 1]):
+            source = speech(text if position == index else segment.translated_text, position + 1)
+            _, frames, speech_ms = fit_segment(source, fitted_path, segment)
+            start, available_ms = segment_placement(transcript, position, speech_ms, previous_end)
+            if position == index:
+                return (frames + SAMPLES_PER_MS - 1) // SAMPLES_PER_MS, available_ms, speech_ms
+            if speech_ms > available_ms:
+                raise SegmentTimingError(position + 1, frames, speech_ms, available_ms)
+            previous_end = start + speech_ms
+    raise StudioError("The selected line is no longer in the transcript.")
 
 
 def render(
@@ -165,7 +245,8 @@ def render(
 ) -> None:
     import numpy as np
 
-    _, language_code, voices = LANGUAGES[transcript.language]
+    language = LANGUAGES[transcript.language]
+    language_code, voices = language.speech_code, language.voices
     if voice is None:
         voice = voices[0]
     if voice not in voices:
@@ -195,26 +276,15 @@ def render(
             progress = (number - 1) * 80 // len(transcript.segments)
             speech_path = speech(segment.translated_text, number, number == regenerate_segment)
 
-            with wave.open(str(speech_path), "rb") as audio:
-                frames = audio.getnframes()
-            window_ms = segment.end_ms - segment.start_ms
-            fitted_path.unlink(missing_ok=True)
             if report:
                 report("aligning", 5 + progress + 40 // len(transcript.segments))
-            fitted = fit_speech(speech_path, fitted_path, frames, window_ms * SAMPLES_PER_MS)
+            fitted, frames, speech_ms = fit_segment(speech_path, fitted_path, segment)
+            start_ms, available_ms = segment_placement(transcript, number - 1, speech_ms, previous_end)
+            if speech_ms > available_ms:
+                raise SegmentTimingError(number, frames, speech_ms, available_ms)
             with wave.open(str(fitted), "rb") as audio:
                 sample_count = audio.getnframes()
                 samples = np.frombuffer(audio.readframes(sample_count), dtype="<i2")
-            speech_ms = (sample_count + SAMPLES_PER_MS - 1) // SAMPLES_PER_MS
-            previous_source_end, next_start = neighbor_bounds(transcript, number - 1)
-            if speech_ms > window_ms:
-                # Reserve neighboring source speech and any silence already needed by an earlier line.
-                available_start = max(previous_end, previous_source_end)
-                start_ms = max(available_start, segment.end_ms - speech_ms)
-                if start_ms + speech_ms > next_start:
-                    raise SegmentTimingError(number, frames, speech_ms, next_start - available_start)
-            else:
-                start_ms = segment.start_ms
             aligned.append((start_ms, speech_ms, samples))
             previous_end = start_ms + speech_ms
 

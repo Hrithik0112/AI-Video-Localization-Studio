@@ -1,4 +1,4 @@
-export type Language = "hi" | "es";
+export type Language = string;
 export type LipSyncProvider = "mock" | "local" | "sync";
 
 export type Options = {
@@ -65,7 +65,7 @@ export type Project = ProjectSummary & {
 export type TranscriptEdit = Pick<Segment, "id" | "translated_text">;
 
 export type StudioPreferences = {
-  language: Language;
+  language?: Language;
   voice: string;
   provider?: LipSyncProvider;
 };
@@ -86,6 +86,7 @@ export type StudioProjects = {
 
 export type ProjectListProps = {
   projects: ProjectSummary[];
+  options: Options | null;
   selectedId: string | null;
   busy: boolean;
   onSelect: StudioProjects["select"];
@@ -103,17 +104,20 @@ export type VideoComparisonProps = {
   project: Project | null;
   artifact?: Artifact;
   language: Language;
+  options: Options | null;
   uploading: boolean;
   stale: boolean;
   onUpload: (file?: File) => void;
   onArtifactChange: (id: string) => void;
 };
 
-export type UploadDropzoneProps = Pick<VideoComparisonProps, "uploading" | "onUpload">;
+export type UploadDropzoneProps = Pick<VideoComparisonProps, "uploading" | "onUpload"> & {
+  disabled: boolean;
+};
 
 export type TranscriptEditorProps = {
   segments: Segment[];
-  language: Language;
+  languageName: string;
   draft: Record<string, string>;
   dirty: boolean;
   active: boolean;

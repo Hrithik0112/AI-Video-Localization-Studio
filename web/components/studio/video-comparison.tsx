@@ -1,23 +1,23 @@
 import { ChevronDown, Clapperboard, Clock3, Film, Languages, UploadCloud } from "lucide-react";
 import { useRef, useState } from "react";
 import { exportURL } from "./api";
-import { artifactLabel, languageNames } from "./display";
+import { artifactLabel, languageName } from "./display";
 import type { UploadDropzoneProps, VideoComparisonProps } from "./types";
 
-function UploadDropzone({ uploading, onUpload }: UploadDropzoneProps) {
+function UploadDropzone({ uploading, onUpload, disabled }: UploadDropzoneProps) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
 
   return (
     <>
       <input ref={fileInput} type="file" accept=".mp4,video/mp4" className="sr-only" tabIndex={-1}
-        aria-label="Upload MP4"
+        aria-label="Upload MP4" disabled={disabled || uploading}
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
           onUpload(file);
         }} />
-      <button className={dragging ? "upload-drop dragging" : "upload-drop"} disabled={uploading}
+      <button className={dragging ? "upload-drop dragging" : "upload-drop"} disabled={disabled || uploading}
         onClick={() => fileInput.current?.click()}
         onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
         onDragLeave={() => setDragging(false)}
@@ -35,7 +35,7 @@ function UploadDropzone({ uploading, onUpload }: UploadDropzoneProps) {
 }
 
 export function VideoComparison({
-  project, artifact, language, uploading, stale, onUpload, onArtifactChange,
+  project, artifact, language, options, uploading, stale, onUpload, onArtifactChange,
 }: VideoComparisonProps) {
   const sourceReady = project?.job && !["queued", "extracting"].includes(project.job.stage);
   return (
@@ -47,7 +47,7 @@ export function VideoComparison({
             {project ? (
               <video controls playsInline preload="metadata" aria-label="Original video"
                 src={`/api/projects/${project.id}/source${sourceReady ? "?prepared=1" : ""}`} />
-            ) : <UploadDropzone uploading={uploading} onUpload={onUpload} />}
+            ) : <UploadDropzone uploading={uploading} onUpload={onUpload} disabled={!language} />}
           </div>
         </div>
         <div className="player">
@@ -58,12 +58,12 @@ export function VideoComparison({
                 <span className="sr-only">Preview output</span>
                 <select value={artifact.id} onChange={(event) => onArtifactChange(event.target.value)}>
                   {project.artifacts.map((item) => (
-                    <option key={item.id} value={item.id}>{artifactLabel(item)}</option>
+                    <option key={item.id} value={item.id}>{artifactLabel(item, options)}</option>
                   ))}
                 </select>
                 <ChevronDown size={13} />
               </label>
-            ) : <span>{artifact ? artifactLabel(artifact) : languageNames[language]}</span>}
+            ) : <span>{artifact ? artifactLabel(artifact, options) : languageName(options, language)}</span>}
           </div>
           <div className="screen">
             {project && artifact ? (

@@ -11,7 +11,7 @@ import { Workspace } from "./studio/workspace";
 
 export function Studio() {
   const studio = useStudioProjects();
-  const [preferences, setPreferences] = useState<StudioPreferences>({ language: "hi", voice: "" });
+  const [preferences, setPreferences] = useState<StudioPreferences>({ voice: "" });
   const [collapsed, setCollapsed] = useState(false);
 
   return (
@@ -26,7 +26,7 @@ export function Studio() {
         </div>
       </header>
       <div className={collapsed ? "workspace workspace-collapsed" : "workspace"}>
-        <ProjectList projects={studio.projects} selectedId={studio.selectedId} busy={studio.busy} onSelect={studio.select}
+        <ProjectList projects={studio.projects} options={studio.options} selectedId={studio.selectedId} busy={studio.busy} onSelect={studio.select}
           collapsed={collapsed} onToggle={() => setCollapsed((value) => !value)} />
         <Workspace key={studio.selectedId ?? "new"} studio={studio} preferences={preferences}
           onPreferencesChange={setPreferences} />

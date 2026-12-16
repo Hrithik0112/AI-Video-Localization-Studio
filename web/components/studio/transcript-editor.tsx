@@ -1,6 +1,6 @@
 import { Captions, RotateCw, Timer } from "lucide-react";
 import { Button } from "../button";
-import { languageNames, timecode } from "./display";
+import { timecode } from "./display";
 import type { TimingCheck, TranscriptEditorProps } from "./types";
 
 function timingMessage(check: TimingCheck, slotMs: number) {
@@ -13,13 +13,13 @@ function timingMessage(check: TimingCheck, slotMs: number) {
   const duration = `Speech takes ${(fitted / 1000).toFixed(3)}s.`;
   if (fitted <= slotMs) return `Fits in the original slot. ${duration}`;
   if (fitted <= available) {
-    return `Fits if ${((fitted - slotMs) / 1000).toFixed(3)}s of adjacent silence is available. ${duration}`;
+    return `Fits using ${((fitted - slotMs) / 1000).toFixed(3)}s of adjacent silence. ${duration}`;
   }
   return `Shorten the spoken line by at least ${((fitted - available) / 1000).toFixed(3)}s. ${duration} ${(available / 1000).toFixed(3)}s is available including adjacent silence.`;
 }
 
 export function TranscriptEditor({
-  segments, language, draft, dirty, active, busy, timing, timingChecks, onChange, onSave, onRegenerate, onCheckTiming,
+  segments, languageName, draft, dirty, active, busy, timing, timingChecks, onChange, onSave, onRegenerate, onCheckTiming,
 }: TranscriptEditorProps) {
   return (
     <section className="transcript">
@@ -37,7 +37,7 @@ export function TranscriptEditor({
               <tr>
                 <th scope="col">Time</th>
                 <th scope="col">English source</th>
-                <th scope="col">Translation · {languageNames[language]}</th>
+                <th scope="col">Translation · {languageName}</th>
               </tr>
             </thead>
             <tbody>
@@ -45,8 +45,9 @@ export function TranscriptEditor({
                 const text = draft[segment.id] ?? segment.translated_text;
                 const normalized = text.trim().replace(/\s+/g, " ");
                 const warning = timing?.number === index + 1 && normalized === segment.translated_text ? timing : null;
-                const check = timingChecks.find((result) =>
+                const measured = timingChecks.find((result) =>
                   result.timing_segment_id === segment.id && result.timing_text === normalized);
+                const check = warning && measured?.status === "completed" ? undefined : measured;
                 const tooLong = check?.status === "completed" && check.timing_fitted_ms !== null &&
                   check.timing_window_ms !== null && check.timing_fitted_ms > check.timing_window_ms;
                 const warningId = `timing-${segment.id}`;

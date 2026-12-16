@@ -3,7 +3,7 @@ import { useRef } from "react";
 import { Button } from "../button";
 
 const steps = [
-  { Icon: Upload, title: "Upload a clip", text: "Choose Hindi or Spanish and upload a single-speaker English MP4 up to 15 seconds and 100 MB." },
+  { Icon: Upload, title: "Upload a clip", text: "Choose a target language and upload a single-speaker English MP4 up to 15 seconds and 100 MB." },
   { Icon: Captions, title: "Review the transcript", text: "Check the translation against the English transcript and edit any lines before generating the dub." },
   { Icon: Waves, title: "Generate the dub", text: "Choose a voice and select Generate dub. Use Regenerate segment to rebuild the dub after changing one line." },
   { Icon: ScanFace, title: "Try lip-sync", text: "For a clear, front-facing clip, select Local Wav2Lip when it’s configured. This step is optional." },

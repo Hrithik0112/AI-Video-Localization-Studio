@@ -50,7 +50,10 @@ def prepare(job: sqlite3.Row, source: Path, duration_ms: int) -> list[Segment]:
 
     report(job["id"], "translating", 75)
     source_segments = SOURCE_SEGMENTS.validate_json(cached.read_bytes())
-    return translate(source_segments, job["language"])
+    return translate(
+        source_segments, job["language"], source, duration_ms,
+        voice=job["voice"], cache_dir=directory / "segment-audio",
+    ).segments
 
 
 def run_job(job: sqlite3.Row) -> None:

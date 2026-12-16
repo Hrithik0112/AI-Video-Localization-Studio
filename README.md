@@ -21,8 +21,8 @@ Open the [local studio](http://127.0.0.1:3000/studio). The launcher starts the w
 
 ## Workflow
 
-- **Upload** a single-speaker English MP4 up to 15 seconds and 100 MB. Choose Hindi or Spanish and a voice.
-- **Review** the transcript and use **Check timing** to measure a line with the selected voice before rendering. The full render can use adjacent silence without overlapping other lines.
+- **Upload** a single-speaker English MP4 up to 15 seconds and 100 MB. Choose a target language and voice.
+- **Review** the transcript. The worker measures the initial translation with the selected voice and tries shorter alternatives when a line runs long. Use **Check timing** after editing a line or changing voices.
 - **Generate and export** the dub, compare it with the original, and download the MP4 and SRT. Use **Regenerate segment** after editing one line.
 
 ## System architecture
@@ -35,7 +35,7 @@ The worker runs MLX Whisper, MarianMT, Kokoro, and FFmpeg locally. Projects and 
 
 ## Optional lip-sync
 
-- **Local Wav2Lip** runs on your Mac. Use it with a clear, front-facing speaker. The Processing panel shows elapsed time during inference.
+- **Local Wav2Lip** runs on your Mac. On CPU, it detects faces on smaller frames and retries missed faces at full size. Use it with a clear, front-facing speaker. The Processing panel shows elapsed time during inference.
 - **Sync Labs** requires `SYNC_API_KEY` in the API and worker environments. The studio uploads media only after you approve it. The dubbed MP4 and SRT remain available if lip-sync fails.
 
 <details>
@@ -61,6 +61,6 @@ export HF_HOME="$PWD/.cache/huggingface"
 .venv/bin/python -m studio render artifacts/hindi.json --output artifacts/hindi
 ```
 
-Edit `translated_text` in the transcript before rendering. Use `--language es` for Spanish or `--voice` on `render` to choose a different voice.
+Edit `translated_text` in the transcript before rendering. The target language codes are `hi` (Hindi) and `es` (Spanish). Use `--voice` on `render` to choose a different voice for the target language.
 
 </details>

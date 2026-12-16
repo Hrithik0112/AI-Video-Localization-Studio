@@ -1,9 +1,9 @@
 import { Clock3, Film, Languages, PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
 import { Button } from "../button";
-import { languageNames, timecode } from "./display";
+import { languageName, timecode } from "./display";
 import type { ProjectListProps } from "./types";
 
-export function ProjectList({ projects, selectedId, busy, onSelect, collapsed, onToggle }: ProjectListProps) {
+export function ProjectList({ projects, options, selectedId, busy, onSelect, collapsed, onToggle }: ProjectListProps) {
   const toggleTitle = collapsed ? "Expand project sidebar" : "Collapse project sidebar";
   return (
     <aside className={collapsed ? "rail rail-collapsed" : "rail"} aria-label="Projects">
@@ -32,7 +32,7 @@ export function ProjectList({ projects, selectedId, busy, onSelect, collapsed, o
                 <span className="project-item-text">
                   <strong title={project.name}>{project.name}</strong>
                   <small className="project-meta">
-                    <span title="Target language"><Languages size={12} aria-hidden />{languageNames[project.language]}</span>
+                    <span title="Target language"><Languages size={12} aria-hidden />{languageName(options, project.language)}</span>
                     <span title="Duration"><Clock3 size={12} aria-hidden />{timecode(project.duration_ms)}</span>
                   </small>
                 </span>

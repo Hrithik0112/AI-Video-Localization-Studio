@@ -20,7 +20,7 @@ def main() -> int:
     render_command = commands.add_parser("render", help="Dub a video from a reviewed transcript.")
     render_command.add_argument("transcript", type=Path)
     render_command.add_argument("--output", type=Path, required=True, help="New MP4/SRT output directory")
-    render_command.add_argument("--voice", help="Kokoro voice ID (defaults to hf_alpha or ef_dora)")
+    render_command.add_argument("--voice", help="Kokoro voice ID (defaults to the first voice for the target language)")
 
     args = parser.parse_args()
     try:

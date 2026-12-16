@@ -8,7 +8,7 @@ const stages: Record<string, string> = {
   queued: "Queued",
   extracting: "Preparing source media",
   transcribing: "Transcribing English",
-  translating: "Translating transcript",
+  translating: "Translating and checking speech timing",
   awaiting_review: "Ready for review",
   synthesizing: "Generating speech",
   aligning: "Aligning speech",

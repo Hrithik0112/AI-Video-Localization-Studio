@@ -2,7 +2,7 @@ import { ArrowDownToLine, Captions, CircleAlert, Clock3, Languages } from "lucid
 import { useState } from "react";
 import { Button } from "../button";
 import { exportURL, studioApi } from "./api";
-import { isActive, languageNames, timecode } from "./display";
+import { isActive, languageName, timecode } from "./display";
 import { DubSettings } from "./dub-settings";
 import { LipSyncSettings } from "./lip-sync-settings";
 import { ProcessingStatus } from "./processing-status";
@@ -17,8 +17,10 @@ export function Workspace({ studio, preferences, onPreferencesChange }: Workspac
   const [outputId, setOutputId] = useState("");
   const transcript = useTranscriptDraft(project);
   const active = isActive(project?.job);
-  const language = project?.language ?? preferences.language;
-  const defaultVoice = options?.languages.find((option) => option.id === language)?.voices[0];
+  const language = project?.language ?? preferences.language ?? options?.languages[0]?.id ?? "";
+  const targetName = languageName(options, language);
+  const target = options?.languages.find((option) => option.id === language);
+  const defaultVoice = target?.voices[0];
   const voice = project?.voice || preferences.voice || defaultVoice || "";
   const provider = preferences.provider ?? (options?.local_lipsync_enabled ? "local" : "mock");
   const artifact = project?.artifacts.find((item) => item.id === outputId) ?? project?.artifacts[0];
@@ -32,7 +34,7 @@ export function Workspace({ studio, preferences, onPreferencesChange }: Workspac
     : null;
 
   function upload(file?: File) {
-    if (!file || busy) return;
+    if (!file || busy || !language) return;
     if (!file.name.toLowerCase().endsWith(".mp4")) {
       setError("Choose an MP4 video.");
       return;
@@ -132,7 +134,7 @@ export function Workspace({ studio, preferences, onPreferencesChange }: Workspac
             </div>
             {project ? (
               <p className="project-meta">
-                <span><Languages size={15} aria-hidden /> English → {languageNames[project.language]}</span>
+                <span><Languages size={15} aria-hidden /> English → {targetName}</span>
                 <span><Clock3 size={15} aria-hidden /> {timecode(project.duration_ms)}</span>
               </p>
             ) : <p>Translate, review, and dub a short English clip.</p>}
@@ -146,16 +148,16 @@ export function Workspace({ studio, preferences, onPreferencesChange }: Workspac
         </div>
 
         {error && <div className="notice error-notice" role="alert"><CircleAlert size={18} /><span>{error}</span></div>}
-        <VideoComparison project={project} artifact={artifact} language={language} uploading={busy} stale={stale}
+        <VideoComparison project={project} artifact={artifact} language={language} options={options} uploading={busy} stale={stale}
           onUpload={upload} onArtifactChange={setOutputId} />
-        <TranscriptEditor segments={project?.segments ?? []} language={language} draft={transcript.draft}
-          dirty={transcript.dirty} active={active} busy={busy} timing={timing} timingChecks={project?.timing_checks ?? []}
+        <TranscriptEditor segments={project?.segments ?? []} languageName={targetName} draft={transcript.draft}
+          dirty={transcript.dirty} active={active} busy={busy || !target} timing={timing} timingChecks={project?.timing_checks ?? []}
           onChange={transcript.change} onSave={saveTranscript} onRegenerate={generate} onCheckTiming={checkTiming} />
       </main>
 
       <aside className="settings" aria-label="Localization settings">
         <DubSettings options={options} language={language} voice={voice} disabled={busy || active}
-          canGenerate={!!project?.segments.length} onLanguageChange={changeLanguage} onVoiceChange={changeVoice}
+          canGenerate={!!target && !!project?.segments.length} onLanguageChange={changeLanguage} onVoiceChange={changeVoice}
           onGenerate={() => generate()} />
         <LipSyncSettings provider={provider} syncEnabled={!!options?.sync_enabled} localEnabled={!!options?.local_lipsync_enabled}
           disabled={busy || active} canSubmit={hasCurrentDub && !transcript.dirty}
